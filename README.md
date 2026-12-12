@@ -1,2 +1,55 @@
 # FinFold
 
+A Jellyfin 12 server plugin that folds duplicate movies and episodes into one item with several versions, the same
+result as Jellyfin's built-in "Merge versions", but automatic.
+
+## What it does
+
+- **Finds duplicates.** Two movies are the same when they share a TMDB, IMDb or TVDB id. Two episodes are the same
+  when they are in the same series (matched by the series' provider ids) and have the same season and episode number,
+  or share an episode provider id. Items that share one id but disagree on another (for example the same IMDb id but
+  different TMDB ids) are skipped and logged as conflicts, since one of them is probably mis-identified.
+- **Merges them** into one item with several versions, using the same steps as Jellyfin's `POST /Videos/MergeVersions`.
+  That includes re-pointing playlist and collection entries from the hidden copy to the visible one, so playlists keep
+  working.
+- **Runs automatically** at the end of every library scan, and a minute after new movies or episodes are added (for
+  example by real-time monitoring). It can also be run by hand from Dashboard, Scheduled Tasks, "Merge duplicate media".
+
+## Settings
+
+Dashboard, Plugins, FinFold:
+
+| Setting | Default |
+| --- | --- |
+| Merge after every library scan | on |
+| Merge when new items are added (and the delay) | on, 60 s |
+| Movies / Episodes | both on |
+| Only merge items in the same library | on |
+| Match on title and year when an item has no provider id | off (riskier) |
+| Folders to never touch | none |
+| Dry run (only log what would be merged) | off |
+
+Tip: turn on **Dry run** first, run the scheduled task, and read the server log before letting it merge for real.
+
+To undo a merge, open the item in Jellyfin and use "Split versions".
+
+## Install by hand
+
+1. Build: `dotnet publish src/FinFold -c Release -o out` (needs the .NET 10 SDK).
+2. Create a folder `plugins/FinFold_0.1.0.0` in Jellyfin's config directory (in the official Docker image that is
+   `/config/plugins/`), and copy `out/FinFold.dll` and `meta.json` into it.
+3. Restart Jellyfin.
+
+`meta.json` says `targetAbi` 12.4.0.0, so the server must be 12.4 or newer.
+
+## Limits
+
+- Merging works for videos only (movies and episodes). Music can't be merged as versions.
+- If the same show is in the library twice as two separate series, the episodes are merged, but both series entries
+  still show. Merging series is not supported by Jellyfin's versions feature.
+- Items already grouped (alternate versions) and extras such as trailers are left alone.
+
+## License
+
+GPL-2.0, the same license as the Jellyfin server. The merge step follows Jellyfin's own `VideosController.MergeVersions`.
+Thanks to [jellyfin-plugin-mergeversions](https://github.com/danieladov/jellyfin-plugin-mergeversions) for prior art.
