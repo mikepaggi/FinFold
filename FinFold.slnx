@@ -3,7 +3,6 @@
     <Project Path="src/FinFold/FinFold.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/FinFold.Playlists.Checks/FinFold.Playlists.Checks.csproj" />
     <Project Path="tests/FinFold.Tests/FinFold.Tests.csproj" />
   </Folder>
 </Solution>

@@ -13,6 +13,7 @@ namespace FinFold.Merging;
 /// <summary>
 /// Groups videos as versions of one item. Mirrors Jellyfin 12.4's POST /Videos/MergeVersions
 /// (Jellyfin.Api VideosController.MergeVersions), including its playlist and collection re-routing,
+/// and also re-points versions that move over from another group,
 /// but can run from a background task without an HTTP request or an admin user.
 /// </summary>
 public class VersionMerger
@@ -73,6 +74,15 @@ public class VersionMerger
                 if (linked.ItemId.HasValue && !alternates.Any(l => l.ItemId.HasValue && l.ItemId.Value.Equals(linked.ItemId.Value)))
                 {
                     alternates.Add(linked);
+                }
+
+                // Unlike the server's action, also point the moved version at its new primary, so it
+                // doesn't keep pointing at an item that is now an alternate itself.
+                if (linked.ItemId.HasValue && _libraryManager.GetItemById(linked.ItemId.Value) is Video movedVersion
+                    && !Equals(movedVersion.PrimaryVersionId, primary.Id))
+                {
+                    movedVersion.SetPrimaryVersionId(primary.Id);
+                    await movedVersion.UpdateToRepositoryAsync(ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
                 }
             }
 

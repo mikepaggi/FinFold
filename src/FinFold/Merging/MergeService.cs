@@ -28,12 +28,20 @@ public class MergeService
     private readonly VersionMerger _merger;
     private readonly ILogger<MergeService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Func<PluginConfiguration> _getConfig;
 
     public MergeService(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MergeService> logger)
+        : this(libraryManager, fileSystem, logger, () => Plugin.Instance?.Configuration ?? new PluginConfiguration())
+    {
+    }
+
+    /// <summary>Initializes a new instance with a custom settings source (used by tests).</summary>
+    internal MergeService(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MergeService> logger, Func<PluginConfiguration> getConfig)
     {
         _libraryManager = libraryManager;
         _fileSystem = fileSystem;
         _logger = logger;
+        _getConfig = getConfig;
         _merger = new VersionMerger(libraryManager);
     }
 
@@ -55,7 +63,7 @@ public class MergeService
 
     private async Task<MergeReport> RunCoreAsync(IProgress<double>? progress, CancellationToken cancellationToken)
     {
-        var config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
+        var config = _getConfig();
         var options = new MatchOptions
         {
             MatchOnTitleWhenNoProviderIds = config.MatchOnTitleWhenNoProviderIds,

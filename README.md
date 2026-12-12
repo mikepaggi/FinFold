@@ -42,6 +42,17 @@ To undo a merge, open the item in Jellyfin and use "Split versions".
 
 `meta.json` says `targetAbi` 12.4.0.0, so the server must be 12.4 or newer.
 
+## Tests
+
+```sh
+dotnet test
+```
+
+The tests (in `tests/FinFold.Tests`) run without a Jellyfin server: the library, playlists and media
+streams are faked in memory. They cover duplicate detection, merging (including which copy stays visible and that
+playlist entries move to it), the merge pass and its settings, the playlist guard (putting entries back after a file
+is replaced), and the plugin wiring and settings page. GitHub Actions runs them on every pull request.
+
 ## Limits
 
 - Merging works for videos only (movies and episodes). Music can't be merged as versions.

@@ -119,3 +119,147 @@ public class DuplicateFinderTests
     public void NormalizesTitles(string? input, string expected)
         => Assert.Equal(expected, DuplicateFinder.NormalizeTitle(input));
 }
+
+public class DuplicateFinderMoreTests
+{
+    private static readonly Guid Lib = Guid.NewGuid();
+
+    private static MediaCandidate Movie(string? name, int? year, params (string, string)[] ids) => new()
+    {
+        Id = Guid.NewGuid(),
+        Kind = CandidateKind.Movie,
+        Name = name,
+        Year = year,
+        LibraryId = Lib,
+        ProviderIds = ids.ToDictionary(i => i.Item1, i => i.Item2),
+    };
+
+    private static MediaCandidate Ep(string series, int? s, int? e, int? end = null, params (string, string)[] ids) => new()
+    {
+        Id = Guid.NewGuid(),
+        Kind = CandidateKind.Episode,
+        LibraryId = Lib,
+        SeriesKeys = new[] { series },
+        SeasonNumber = s,
+        EpisodeNumber = e,
+        EpisodeNumberEnd = end,
+        ProviderIds = ids.ToDictionary(i => i.Item1, i => i.Item2),
+    };
+
+    [Fact]
+    public void ThreeCopiesBecomeOneGroup()
+    {
+        var items = Enumerable.Range(0, 3).Select(_ => Movie("Up", 2009, ("Tmdb", "14160"))).ToList();
+        Assert.Equal(3, Assert.Single(DuplicateFinder.Find(items, new MatchOptions()).Groups).Items.Count);
+    }
+
+    [Fact]
+    public void ChainedIdsJoinIntoOneGroup()
+    {
+        // a~b by tmdb, b~c by imdb: all three are the same film.
+        var a = Movie("Up", 2009, ("Tmdb", "14160"));
+        var b = Movie("Up", 2009, ("Tmdb", "14160"), ("Imdb", "tt1049413"));
+        var c = Movie("Up", 2009, ("Imdb", "tt1049413"));
+        Assert.Equal(3, Assert.Single(DuplicateFinder.Find(new[] { a, b, c }, new MatchOptions()).Groups).Items.Count);
+    }
+
+    [Fact]
+    public void ProviderNamesAndValuesAreCaseInsensitive()
+    {
+        var a = Movie("Heat", 1995, ("imdb", "TT0113277"));
+        var b = Movie("Heat", 1995, ("Imdb", "tt0113277"));
+        Assert.Single(DuplicateFinder.Find(new[] { a, b }, new MatchOptions()).Groups);
+    }
+
+    [Fact]
+    public void BlankProviderIdsAreIgnored()
+    {
+        var a = Movie("Heat", 1995, ("Tmdb", " "));
+        var b = Movie("Heat", 1995, ("Tmdb", ""));
+        Assert.Empty(DuplicateFinder.Find(new[] { a, b }, new MatchOptions()).Groups);
+    }
+
+    [Fact]
+    public void MovieAndEpisodeWithSameIdAreNotMerged()
+    {
+        var movie = Movie("Pilot", 2020, ("Imdb", "tt1"));
+        var ep = Ep("tvdb:1", 1, 1, null, ("Imdb", "tt1"));
+        Assert.Empty(DuplicateFinder.Find(new[] { movie, ep }, new MatchOptions()).Groups);
+    }
+
+    [Fact]
+    public void SingleItemsAreNotGroups()
+    {
+        var r = DuplicateFinder.Find(new[] { Movie("A", 2000, ("Tmdb", "1")), Movie("B", 2000, ("Tmdb", "2")) }, new MatchOptions());
+        Assert.Empty(r.Groups);
+        Assert.Empty(r.Conflicts);
+    }
+
+    [Fact]
+    public void EmptyInputIsFine()
+        => Assert.Empty(DuplicateFinder.Find(Array.Empty<MediaCandidate>(), new MatchOptions()).Groups);
+
+    [Fact]
+    public void DoubleEpisodeDoesNotMatchSingleEpisode()
+    {
+        var single = Ep("tvdb:1", 1, 1);
+        var dbl = Ep("tvdb:1", 1, 1, 2);
+        var dbl2 = Ep("tvdb:1", 1, 1, 2);
+        var g = Assert.Single(DuplicateFinder.Find(new[] { single, dbl, dbl2 }, new MatchOptions()).Groups);
+        Assert.DoesNotContain(g.Items, i => i.Id == single.Id);
+    }
+
+    [Fact]
+    public void SameNumberDifferentSeasonIsNotMerged()
+        => Assert.Empty(DuplicateFinder.Find(new[] { Ep("tvdb:1", 1, 1), Ep("tvdb:1", 2, 1) }, new MatchOptions()).Groups);
+
+    [Fact]
+    public void EpisodesWithSameNumberButDifferentIdsAreAConflict()
+    {
+        var a = Ep("tvdb:1", 1, 1, null, ("Tvdb", "100"));
+        var b = Ep("tvdb:1", 1, 1, null, ("Tvdb", "200"));
+        var r = DuplicateFinder.Find(new[] { a, b }, new MatchOptions());
+        Assert.Empty(r.Groups);
+        Assert.Single(r.Conflicts);
+    }
+
+    [Fact]
+    public void EpisodeWithoutNumbersMatchesByEpisodeIdInSameSeries()
+    {
+        var a = Ep("tvdb:1", null, null, null, ("Tvdb", "555"));
+        var b = Ep("tvdb:1", 1, 3, null, ("Tvdb", "555"));
+        Assert.Single(DuplicateFinder.Find(new[] { a, b }, new MatchOptions()).Groups);
+    }
+
+    [Fact]
+    public void TitleMatchingIgnoresItemsThatHaveProviderIds()
+    {
+        var a = Movie("Heat", 1995, ("Tmdb", "949"));
+        var b = Movie("Heat", 1995);
+        var opts = new MatchOptions { MatchOnTitleWhenNoProviderIds = true };
+        Assert.Empty(DuplicateFinder.Find(new[] { a, b }, opts).Groups);
+    }
+
+    [Fact]
+    public void TitleMatchingNeedsATitle()
+    {
+        var opts = new MatchOptions { MatchOnTitleWhenNoProviderIds = true };
+        Assert.Empty(DuplicateFinder.Find(new[] { Movie(null, 2000), Movie("  ", 2000) }, opts).Groups);
+    }
+
+    [Fact]
+    public void TitleMatchingWithBothYearsMissingStillMatches()
+    {
+        var opts = new MatchOptions { MatchOnTitleWhenNoProviderIds = true };
+        Assert.Single(DuplicateFinder.Find(new[] { Movie("Home Video", null), Movie("home video", null) }, opts).Groups);
+        Assert.Empty(DuplicateFinder.Find(new[] { Movie("Home Video", null), Movie("home video", 2001) }, opts).Groups);
+    }
+
+    [Fact]
+    public void ItemsWithUnknownLibraryStillMergeWithEachOther()
+    {
+        var a = Movie("Up", 2009, ("Tmdb", "1")) with { LibraryId = null };
+        var b = Movie("Up", 2009, ("Tmdb", "1")) with { LibraryId = null };
+        Assert.Single(DuplicateFinder.Find(new[] { a, b }, new MatchOptions()).Groups);
+    }
+}

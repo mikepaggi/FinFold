@@ -29,9 +29,6 @@ public partial class PluginConfiguration : BasePluginConfiguration
     /// </summary>
     public bool MatchOnTitleWhenNoProviderIds { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether movie matches also need the same production year when both have one.</summary>
-    public bool RequireSameYear { get; set; } = true;
-
     /// <summary>Gets or sets a value indicating whether only items in the same library are merged.</summary>
     public bool OnlyMergeWithinSameLibrary { get; set; } = true;
 
