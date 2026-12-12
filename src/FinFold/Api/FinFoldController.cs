@@ -14,11 +14,14 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace FinFold.Api;
 
-/// <summary>A playlist entry still waiting for its replacement file.</summary>
+/// <summary>A playlist or collection entry still waiting for its replacement file.</summary>
 public sealed class PendingPlaylistEntry
 {
-    /// <summary>Gets or sets the playlist id.</summary>
+    /// <summary>Gets or sets the playlist or collection id.</summary>
     public Guid PlaylistId { get; set; }
+
+    /// <summary>Gets or sets whether this is a playlist or a collection.</summary>
+    public RepairContainer Container { get; set; }
 
     /// <summary>Gets or sets the playlist name.</summary>
     public string? PlaylistName { get; set; }
@@ -103,6 +106,7 @@ public class FinFoldController : ControllerBase
                 .Select(o => new PendingPlaylistEntry
                 {
                     PlaylistId = o.PlaylistId,
+                    Container = o.Container,
                     PlaylistName = _libraryManager.GetItemById(o.PlaylistId)?.Name,
                     Position = o.Position + 1,
                     ItemName = o.Fingerprint.Name,

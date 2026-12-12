@@ -11,6 +11,7 @@ using FinFold.Merging;
 using FinFold.Playlists;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Common.Configuration;
+using MediaBrowser.Controller.Collections;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Audio;
 using MediaBrowser.Controller.Entities.Movies;
@@ -134,6 +135,12 @@ public sealed class FakePlaylists
                 Entries[playlist].InsertRange(Math.Min(pos ?? int.MaxValue, Entries[playlist].Count), ids);
                 return Task.CompletedTask;
             });
+        Collections.Setup(m => m.AddToCollectionAsync(It.IsAny<Guid>(), It.IsAny<IEnumerable<Guid>>()))
+            .Returns((Guid collection, IEnumerable<Guid> ids) =>
+            {
+                Entries[collection].AddRange(ids.Where(id => !Entries[collection].Contains(id)));
+                return Task.CompletedTask;
+            });
         lib.Manager.Setup(m => m.RerouteLinkedChildReferencesAsync(It.IsAny<Guid>(), It.IsAny<Guid>()))
             .Returns((Guid from, Guid to) =>
             {
@@ -156,6 +163,8 @@ public sealed class FakePlaylists
 
     public Mock<ILinkedChildrenService> LinkedChildren { get; } = new() { DefaultValue = DefaultValue.Empty };
 
+    public Mock<ICollectionManager> Collections { get; } = new() { DefaultValue = DefaultValue.Empty };
+
     public Dictionary<Guid, List<Guid>> Entries { get; } = new();
 
     public Playlist Create(string name, params BaseItem[] items)
@@ -163,6 +172,13 @@ public sealed class FakePlaylists
         var playlist = _lib.Add(new Playlist { Id = Guid.NewGuid(), Name = name });
         Entries[playlist.Id] = items.Select(i => i.Id).ToList();
         return playlist;
+    }
+
+    public BoxSet CreateCollection(string name, params BaseItem[] items)
+    {
+        var collection = _lib.Add(new BoxSet { Id = Guid.NewGuid(), Name = name });
+        Entries[collection.Id] = items.Select(i => i.Id).ToList();
+        return collection;
     }
 
     /// <summary>What Jellyfin does when an item is deleted: drop it from the library and every playlist.</summary>
@@ -297,7 +313,7 @@ public sealed class PlaylistGuardTests : IDisposable
     {
         var paths = new Mock<IApplicationPaths>();
         paths.Setup(p => p.DataPath).Returns(_dataPath);
-        return new PlaylistGuard(_lib.Manager.Object, _playlists.Manager.Object, _snapshot, _options.Object, paths.Object, NullLogger<PlaylistGuard>.Instance, _history);
+        return new PlaylistGuard(_lib.Manager.Object, _playlists.Manager.Object, _snapshot, _options.Object, paths.Object, NullLogger<PlaylistGuard>.Instance, _history, _playlists.Collections.Object);
     }
 
     /// <summary>Jellyfin deletes the item (and its playlist rows) and then raises ItemRemoved.</summary>

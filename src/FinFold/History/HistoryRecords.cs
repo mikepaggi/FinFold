@@ -95,6 +95,16 @@ public sealed class MergeRecord
     public List<ItemRef> Merged { get; set; } = [];
 }
 
+/// <summary>What kind of list an entry was put back into.</summary>
+public enum RepairContainer
+{
+    /// <summary>A playlist (order matters).</summary>
+    Playlist,
+
+    /// <summary>A collection (box set).</summary>
+    Collection,
+}
+
 /// <summary>A playlist entry FinFold put back (or gave up on).</summary>
 public sealed class PlaylistRepairRecord
 {
@@ -106,6 +116,9 @@ public sealed class PlaylistRepairRecord
 
     /// <summary>Gets or sets the playlist id.</summary>
     public Guid PlaylistId { get; set; }
+
+    /// <summary>Gets or sets whether <see cref="PlaylistId"/> is a playlist or a collection.</summary>
+    public RepairContainer Container { get; set; }
 
     /// <summary>Gets or sets the playlist name.</summary>
     public string? PlaylistName { get; set; }
