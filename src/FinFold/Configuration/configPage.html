@@ -41,10 +41,14 @@
                     <label><input is="emby-checkbox" type="checkbox" id="DryRun" /><span>Dry run</span></label>
                     <div class="fieldDescription">Only list what would be merged (in the server log and on the history page). Use Preview on the history page to check before turning this off.</div>
                 </div>
-                <h3>Playlists</h3>
+                <h3>Playlists and collections</h3>
                 <div class="checkboxContainer checkboxContainer-withDescription">
                     <label><input is="emby-checkbox" type="checkbox" id="PlaylistGuardEnabled" /><span>Keep playlist entries when a file is replaced or upgraded</span></label>
                     <div class="fieldDescription">If an item in a playlist disappears, put it back in the same spot once the new file is in the library.</div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label><input is="emby-checkbox" type="checkbox" id="CollectionGuardEnabled" /><span>Keep collection entries when a file is replaced or upgraded</span></label>
+                    <div class="fieldDescription">Same as above for collections (box sets).</div>
                 </div>
                 <div class="checkboxContainer checkboxContainer-withDescription">
                     <label><input is="emby-checkbox" type="checkbox" id="PlaylistAllowNameOnlyMatch" /><span>Allow matching by name when there is no IMDb, TMDB, TVDB or MusicBrainz id</span></label>
@@ -62,7 +66,7 @@
             var pluginId = 'f00105b8-1aa4-49fe-9ee6-0c1de78d4323';
             var bools = ['MergeAfterLibraryScan', 'MergeWhenItemsAdded', 'MergeMovies', 'MergeEpisodes',
                 'OnlyMergeWithinSameLibrary', 'MatchOnTitleWhenNoProviderIds', 'DryRun',
-                'PlaylistGuardEnabled', 'PlaylistAllowNameOnlyMatch'];
+                'PlaylistGuardEnabled', 'CollectionGuardEnabled', 'PlaylistAllowNameOnlyMatch'];
             var page = document.querySelector('#FinFoldConfigPage');
 
             page.addEventListener('pageshow', function () {

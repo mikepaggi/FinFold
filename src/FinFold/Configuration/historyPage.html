@@ -22,7 +22,7 @@
     <div data-role="content">
         <div class="content-primary">
             <h2 class="sectionTitle">FinFold history</h2>
-            <p>What FinFold merged and which playlist entries it put back. <a is="emby-linkbutton" class="button-link" href="#" id="FinFoldOpenSettings">FinFold settings</a></p>
+            <p>What FinFold merged and which playlist and collection entries it put back. <a is="emby-linkbutton" class="button-link" href="#" id="FinFoldOpenSettings">FinFold settings</a></p>
 
             <div class="ff-actions">
                 <button is="emby-button" type="button" class="raised button-submit emby-button" id="FinFoldPreviewButton"><span>Preview next merge</span></button>
@@ -37,10 +37,10 @@
             <h3>Merged items</h3>
             <div id="FinFoldMerges"></div>
 
-            <h3>Playlist entries put back</h3>
+            <h3>Playlist and collection entries put back</h3>
             <div id="FinFoldRepairs"></div>
 
-            <h3>Playlist entries waiting for a replacement</h3>
+            <h3>Playlist and collection entries waiting for a replacement</h3>
             <div id="FinFoldPending"></div>
 
             <div class="ff-actions">
@@ -96,17 +96,26 @@
                             item(m.Primary) + tags + err, m.Merged.map(item).join('')];
                     }), 'Nothing merged yet.');
 
-                page.querySelector('#FinFoldRepairs').innerHTML = table(['When', 'Playlist', 'Position', 'Item', 'Result'],
+                function where(p) {
+                    var name = esc(p.PlaylistName || p.PlaylistId);
+                    return p.Container === 'Collection' || p.Container === 1 ? name + '<div class="ff-path">Collection</div>' : name;
+                }
+
+                function pos(p) {
+                    return p.Container === 'Collection' || p.Container === 1 ? '' : '#' + esc(p.Position);
+                }
+
+                page.querySelector('#FinFoldRepairs').innerHTML = table(['When', 'Playlist or collection', 'Position', 'Item', 'Result'],
                     h.PlaylistRepairs.map(function (p) {
                         var result = p.Outcome === 'Restored'
                             ? '<span class="ff-ok">Put back</span><div class="ff-path">' + esc(p.NewItemPath) + '</div>'
                             : '<span class="ff-bad">Gave up, no replacement file</span>';
-                        return [when(p.TimeUtc), esc(p.PlaylistName || p.PlaylistId), '#' + esc(p.Position), esc(p.ItemName), result];
-                    }), 'No playlist entries needed fixing yet.');
+                        return [when(p.TimeUtc), where(p), pos(p), esc(p.ItemName), result];
+                    }), 'No playlist or collection entries needed fixing yet.');
 
-                page.querySelector('#FinFoldPending').innerHTML = table(['Playlist', 'Position', 'Item', 'Removed', 'Gives up'],
+                page.querySelector('#FinFoldPending').innerHTML = table(['Playlist or collection', 'Position', 'Item', 'Removed', 'Gives up'],
                     h.PendingPlaylistEntries.map(function (p) {
-                        return [esc(p.PlaylistName || p.PlaylistId), '#' + esc(p.Position), esc(p.ItemName), when(p.RemovedUtc), when(p.GivesUpUtc)];
+                        return [where(p), pos(p), esc(p.ItemName), when(p.RemovedUtc), when(p.GivesUpUtc)];
                     }), 'Nothing is waiting.');
             }
 

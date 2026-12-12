@@ -12,6 +12,10 @@ result as Jellyfin's built-in "Merge versions", but automatic.
 - **Merges them** into one item with several versions, using the same steps as Jellyfin's `POST /Videos/MergeVersions`.
   That includes re-pointing playlist and collection entries from the hidden copy to the visible one, so playlists keep
   working.
+- **Keeps playlists and collections intact** when a file is replaced or upgraded under a new name. Jellyfin drops
+  the old item from every playlist and collection when it removes it; FinFold remembers those entries and puts the new
+  file back in the same playlists (at the same position) and collections once it shows up. It waits up to 30 days and
+  also retries every 6 hours ("Repair playlists" scheduled task).
 - **Runs automatically** at the end of every library scan, and a minute after new movies or episodes are added (for
   example by real-time monitoring). It can also be run by hand from Dashboard, Scheduled Tasks, "Merge duplicate media".
 
@@ -28,6 +32,10 @@ Dashboard, Plugins, FinFold:
 | Match on title and year when an item has no provider id | off (riskier) |
 | Folders to never touch | none |
 | Dry run (only list what would be merged) | off |
+| Keep playlist entries when a file is replaced | on |
+| Keep collection entries when a file is replaced | on |
+| Allow a name match when there is no provider id (playlists and collections) | on |
+| Days to wait for a replacement file | 30 |
 
 Tip: turn on **Dry run** first, then open the history page and press **Preview next merge** before letting it merge
 for real.
@@ -42,9 +50,9 @@ Dashboard, FinFold history (also linked from the settings page) shows:
   was a dry run, and how many items were checked, merged, skipped or failed.
 - **Merged items**: which copy was kept as the main version and which were added as versions. With Dry run on, the
   latest dry run's list is shown, marked "Dry run, not merged".
-- **Playlist entries put back**: playlist, position, item and the new file, or "gave up" when no replacement showed up
+- **Playlist and collection entries put back**: playlist or collection, position (playlists only), item and the new file, or "gave up" when no replacement showed up
   in time.
-- **Playlist entries waiting for a replacement**, and when FinFold gives up on each.
+- **Playlist and collection entries waiting for a replacement**, and when FinFold gives up on each.
 
 The history is saved in `<data>/finfold/history.json` (`/config/data/finfold/` in the official Docker image). It keeps
 the last 500 merges, 500 playlist repairs and 100 runs, for up to 90 days. **Clear history** empties it. The page uses
@@ -69,8 +77,8 @@ dotnet test
 
 The tests (in `tests/FinFold.Tests`) run without a Jellyfin server: the library, playlists and media
 streams are faked in memory. They cover duplicate detection, merging (including which copy stays visible and that
-playlist entries move to it), the merge pass and its settings, the playlist guard (putting entries back after a file
-is replaced), and the plugin wiring and settings page. GitHub Actions runs them on every pull request.
+playlist entries move to it), the merge pass and its settings, the playlist and collection guard (putting entries
+back after a file is replaced), and the plugin wiring and settings page. GitHub Actions runs them on every pull request.
 
 ## Limits
 

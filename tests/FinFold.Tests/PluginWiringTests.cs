@@ -7,6 +7,7 @@ using FinFold.Configuration;
 using FinFold.History;
 using FinFold.Merging;
 using FinFold.Playlists;
+using MediaBrowser.Controller.Collections;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Library;
@@ -32,6 +33,7 @@ public class PluginWiringTests
         services.AddSingleton(new Mock<IFileSystem>().Object);
         services.AddSingleton(new Mock<IPlaylistManager>().Object);
         services.AddSingleton(new Mock<ILinkedChildrenService>().Object);
+        services.AddSingleton(new Mock<ICollectionManager>().Object);
         services.AddSingleton(Mock.Of<IApplicationPaths>(p => p.DataPath == Path.GetTempPath()));
         services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));

@@ -1,4 +1,5 @@
 using System;
+using FinFold.History;
 
 namespace FinFold.Playlists;
 
@@ -7,8 +8,11 @@ namespace FinFold.Playlists;
 /// </summary>
 public sealed class OrphanedEntry
 {
-    /// <summary>Gets or sets the playlist id.</summary>
+    /// <summary>Gets or sets the playlist or collection id.</summary>
     public Guid PlaylistId { get; set; }
+
+    /// <summary>Gets or sets whether <see cref="PlaylistId"/> is a playlist or a collection. Older saved entries are playlists.</summary>
+    public RepairContainer Container { get; set; }
 
     /// <summary>Gets or sets the zero-based position the entry had in the playlist.</summary>
     public int Position { get; set; }

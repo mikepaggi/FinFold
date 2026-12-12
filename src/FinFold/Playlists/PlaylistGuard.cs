@@ -8,7 +8,9 @@ using System.Threading.Tasks;
 using FinFold.History;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Common.Configuration;
+using MediaBrowser.Controller.Collections;
 using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Entities.Movies;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Controller.Playlists;
 using Microsoft.Extensions.Logging;
@@ -26,6 +28,7 @@ public sealed class PlaylistGuard : IDisposable
 
     private readonly ILibraryManager _libraryManager;
     private readonly IPlaylistManager _playlistManager;
+    private readonly ICollectionManager _collectionManager;
     private readonly PlaylistSnapshot _snapshot;
     private readonly PlaylistGuardOptions _options;
     private readonly ILogger<PlaylistGuard> _logger;
@@ -44,6 +47,7 @@ public sealed class PlaylistGuard : IDisposable
     /// <param name="appPaths">The application paths.</param>
     /// <param name="logger">The logger.</param>
     /// <param name="history">Where repairs are recorded.</param>
+    /// <param name="collectionManager">The collection manager.</param>
     public PlaylistGuard(
         ILibraryManager libraryManager,
         IPlaylistManager playlistManager,
@@ -51,8 +55,10 @@ public sealed class PlaylistGuard : IDisposable
         PlaylistGuardOptions options,
         IApplicationPaths appPaths,
         ILogger<PlaylistGuard> logger,
-        HistoryStore history)
+        HistoryStore history,
+        ICollectionManager collectionManager)
     {
+        _collectionManager = collectionManager;
         _history = history;
         _libraryManager = libraryManager;
         _playlistManager = playlistManager;
@@ -93,13 +99,13 @@ public sealed class PlaylistGuard : IDisposable
     /// <returns>A task.</returns>
     public async Task OnItemRemovedAsync(BaseItem item)
     {
-        if (item is Playlist)
+        if (item is Playlist or BoxSet)
         {
             _snapshot.Forget(item.Id);
             return;
         }
 
-        if (!_options.Enabled || item.IsFolder)
+        if (!(_options.Enabled || _options.CollectionsEnabled) || item.IsFolder)
         {
             return;
         }
@@ -116,10 +122,17 @@ public sealed class PlaylistGuard : IDisposable
         {
             foreach (var (playlistId, position) in entries)
             {
-                _logger.LogInformation("FinFold: '{Name}' was removed but sits in playlist {Playlist} at #{Position}; will restore it when a replacement appears", item.Name, playlistId, position + 1);
+                var container = _libraryManager.GetItemById(playlistId) is BoxSet ? RepairContainer.Collection : RepairContainer.Playlist;
+                if (!IsEnabled(container))
+                {
+                    continue;
+                }
+
+                _logger.LogInformation("FinFold: '{Name}' was removed but sits in {Container} {Playlist} at #{Position}; will restore it when a replacement appears", item.Name, container, playlistId, position + 1);
                 _orphans.Add(new OrphanedEntry
                 {
                     PlaylistId = playlistId,
+                    Container = container,
                     Position = position,
                     OldItemId = item.Id,
                     Fingerprint = fingerprint,
@@ -142,13 +155,13 @@ public sealed class PlaylistGuard : IDisposable
     /// <returns>A task.</returns>
     public async Task OnItemChangedAsync(BaseItem item)
     {
-        if (item is Playlist)
+        if (item is Playlist or BoxSet)
         {
             _snapshot.Refresh(item.Id);
             return;
         }
 
-        if (!_options.Enabled || item.IsFolder || _orphans.Count == 0)
+        if (!(_options.Enabled || _options.CollectionsEnabled) || item.IsFolder || _orphans.Count == 0)
         {
             return;
         }
@@ -160,7 +173,7 @@ public sealed class PlaylistGuard : IDisposable
         try
         {
             candidates = _orphans
-                .Where(o => o.Fingerprint.Compare(fp, _options.AllowNameOnlyMatch) != MatchStrength.None)
+                .Where(o => IsEnabled(o.Container) && o.Fingerprint.Compare(fp, _options.AllowNameOnlyMatch) != MatchStrength.None)
                 .ToList();
             if (candidates.Count > 0)
             {
@@ -193,6 +206,7 @@ public sealed class PlaylistGuard : IDisposable
                     TimeUtc = DateTime.UtcNow,
                     Outcome = PlaylistRepairOutcome.GaveUp,
                     PlaylistId = orphan.PlaylistId,
+                    Container = orphan.Container,
                     PlaylistName = _libraryManager.GetItemById(orphan.PlaylistId)?.Name,
                     Position = orphan.Position + 1,
                     ItemName = orphan.Fingerprint.Name,
@@ -208,7 +222,7 @@ public sealed class PlaylistGuard : IDisposable
             }
 
             var before = _orphans.Count;
-            await ResolveAsync(_orphans.ToList()).ConfigureAwait(false);
+            await ResolveAsync(_orphans.Where(o => IsEnabled(o.Container)).ToList()).ConfigureAwait(false);
             SaveOrphans();
             return before - _orphans.Count;
         }
@@ -228,9 +242,10 @@ public sealed class PlaylistGuard : IDisposable
         {
             try
             {
-                if (_libraryManager.GetItemById(orphan.PlaylistId) is not Playlist playlist)
+                var container = _libraryManager.GetItemById(orphan.PlaylistId);
+                if (container is not (Playlist or BoxSet))
                 {
-                    _orphans.Remove(orphan); // playlist deleted
+                    _orphans.Remove(orphan); // playlist or collection deleted
                     continue;
                 }
 
@@ -240,7 +255,15 @@ public sealed class PlaylistGuard : IDisposable
                     continue;
                 }
 
-                await RestoreAsync(playlist, orphan, replacement).ConfigureAwait(false);
+                if (container is BoxSet collection)
+                {
+                    await RestoreToCollectionAsync(collection, orphan, replacement).ConfigureAwait(false);
+                }
+                else
+                {
+                    await RestoreAsync((Playlist)container, orphan, replacement).ConfigureAwait(false);
+                }
+
                 _orphans.Remove(orphan);
             }
             catch (Exception ex)
@@ -351,6 +374,7 @@ public sealed class PlaylistGuard : IDisposable
             TimeUtc = DateTime.UtcNow,
             Outcome = PlaylistRepairOutcome.Restored,
             PlaylistId = playlist.Id,
+            Container = RepairContainer.Playlist,
             PlaylistName = playlist.Name,
             Position = position + 1,
             ItemName = replacement.Name,
@@ -361,6 +385,52 @@ public sealed class PlaylistGuard : IDisposable
         });
 
         _logger.LogInformation("FinFold: restored '{Name}' in playlist '{Playlist}' at #{Position} (was {Old}, now {New})", replacement.Name, playlist.Name, position + 1, orphan.OldItemId, replacement.Id);
+    }
+
+    private bool IsEnabled(RepairContainer container)
+        => container == RepairContainer.Collection ? _options.CollectionsEnabled : _options.Enabled;
+
+    private async Task RestoreToCollectionAsync(BoxSet collection, OrphanedEntry orphan, BaseItem replacement)
+    {
+        var live = _snapshot.ReadLive(collection.Id);
+        if (live.Contains(replacement.Id))
+        {
+            _logger.LogDebug("FinFold: '{Name}' is already in collection {Collection}", replacement.Name, collection.Name);
+            return;
+        }
+
+        // Same stale-cache problem as playlists: AddToCollectionAsync appends to the in-memory list,
+        // which may still hold the deleted item, or be unloaded (empty) and wipe the collection.
+        // Keep non-manual links (shortcuts) as they are; take manual links from the database.
+        var shortcuts = collection.LinkedChildrenLoaded
+            ? collection.LinkedChildren.Where(lc => lc.Type != LinkedChildType.Manual).ToArray()
+            : [];
+        collection.LinkedChildren =
+        [
+            .. live.Select(id => new LinkedChild { ItemId = id, Type = LinkedChildType.Manual }),
+            .. shortcuts,
+        ];
+
+        await _collectionManager.AddToCollectionAsync(collection.Id, [replacement.Id]).ConfigureAwait(false);
+        _snapshot.Refresh(collection.Id);
+
+        // Collections are sorted by Jellyfin, so the position is only kept for the record.
+        _history?.RecordPlaylistRepair(new PlaylistRepairRecord
+        {
+            TimeUtc = DateTime.UtcNow,
+            Outcome = PlaylistRepairOutcome.Restored,
+            PlaylistId = collection.Id,
+            Container = RepairContainer.Collection,
+            PlaylistName = collection.Name,
+            Position = orphan.Position + 1,
+            ItemName = replacement.Name,
+            OldItemId = orphan.OldItemId,
+            NewItemId = replacement.Id,
+            NewItemPath = replacement.Path,
+            RemovedUtc = orphan.RemovedUtc,
+        });
+
+        _logger.LogInformation("FinFold: restored '{Name}' in collection '{Collection}' (was {Old}, now {New})", replacement.Name, collection.Name, orphan.OldItemId, replacement.Id);
     }
 
     private static bool TryParseEpisode(string nameKey, out int season, out int episode)

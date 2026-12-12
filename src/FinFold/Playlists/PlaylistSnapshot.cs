@@ -9,7 +9,7 @@ using MediaBrowser.Controller.Persistence;
 namespace FinFold.Playlists;
 
 /// <summary>
-/// In-memory copy of which items sit where in every playlist.
+/// In-memory copy of which items sit where in every playlist and collection (box set).
 /// Needed because Jellyfin deletes a removed item's playlist rows before it raises ItemRemoved,
 /// so by the time we hear about a removal the server no longer knows which playlists held it.
 /// </summary>
@@ -31,13 +31,13 @@ public sealed class PlaylistSnapshot
         _linkedChildren = linkedChildren;
     }
 
-    /// <summary>Reads every playlist's entries from the database.</summary>
-    /// <returns>The number of playlists read.</returns>
+    /// <summary>Reads every playlist's and collection's entries from the database.</summary>
+    /// <returns>The number of playlists and collections read.</returns>
     public int RebuildAll()
     {
         var playlistIds = _libraryManager.GetItemIds(new InternalItemsQuery
         {
-            IncludeItemTypes = [BaseItemKind.Playlist],
+            IncludeItemTypes = [BaseItemKind.Playlist, BaseItemKind.BoxSet],
             Recursive = true,
         });
 
