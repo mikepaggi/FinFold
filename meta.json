@@ -1,0 +1,12 @@
+{
+  "category": "General",
+  "changelog": "First version: automatic merging of duplicate movies and episodes.",
+  "description": "Automatically merges duplicate movies and episodes into one item with multiple versions, after library scans and when new items are added.",
+  "guid": "f00105b8-1aa4-49fe-9ee6-0c1de78d4323",
+  "name": "FinFold",
+  "overview": "Fold duplicate media into one item",
+  "owner": "mikepaggi",
+  "targetAbi": "12.4.0.0",
+  "timestamp": "2026-12-12T00:00:00.0000000Z",
+  "version": "0.1.0.0"
+}

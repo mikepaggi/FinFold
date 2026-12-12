@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>FinFold</title>
+</head>
+<body>
+<div id="FinFoldConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+    <div data-role="content">
+        <div class="content-primary">
+            <h2 class="sectionTitle">FinFold</h2>
+            <p>Merges movies and episodes that are in your library more than once into one item with several versions.
+               You can also run it by hand under Dashboard, Scheduled Tasks, "Merge duplicate media".</p>
+            <form id="FinFoldConfigForm">
+                <h3>When to merge</h3>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label><input is="emby-checkbox" type="checkbox" id="MergeAfterLibraryScan" /><span>After every library scan</span></label>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label><input is="emby-checkbox" type="checkbox" id="MergeWhenItemsAdded" /><span>When new items are added</span></label>
+                </div>
+                <div class="inputContainer">
+                    <input is="emby-input" type="number" id="ItemAddedDelaySeconds" min="5" label="Wait this many seconds after the last new item" />
+                </div>
+
+                <h3>What to merge</h3>
+                <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="MergeMovies" /><span>Movies</span></label></div>
+                <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="MergeEpisodes" /><span>Episodes</span></label></div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label><input is="emby-checkbox" type="checkbox" id="OnlyMergeWithinSameLibrary" /><span>Only merge items in the same library</span></label>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label><input is="emby-checkbox" type="checkbox" id="MatchOnTitleWhenNoProviderIds" /><span>Match on title and year when an item has no TMDB, IMDb or TVDB id</span></label>
+                    <div class="fieldDescription">Riskier: remakes and same-named films can be merged by mistake.</div>
+                </div>
+                <div class="inputContainer">
+                    <textarea is="emby-textarea" id="ExcludedPaths" rows="4" label="Folders to never touch (one per line)"></textarea>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label><input is="emby-checkbox" type="checkbox" id="DryRun" /><span>Dry run</span></label>
+                    <div class="fieldDescription">Only write what would be merged to the server log.</div>
+                </div>
+                <h3>Playlists</h3>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label><input is="emby-checkbox" type="checkbox" id="PlaylistGuardEnabled" /><span>Keep playlist entries when a file is replaced or upgraded</span></label>
+                    <div class="fieldDescription">If an item in a playlist disappears, put it back in the same spot once the new file is in the library.</div>
+                </div>
+                <div class="checkboxContainer checkboxContainer-withDescription">
+                    <label><input is="emby-checkbox" type="checkbox" id="PlaylistAllowNameOnlyMatch" /><span>Allow matching by name when there is no IMDb, TMDB, TVDB or MusicBrainz id</span></label>
+                    <div class="fieldDescription">Movies by title and year, episodes by series, season and episode, songs by title, album and artist. Skipped when more than one item matches.</div>
+                </div>
+                <div class="inputContainer">
+                    <input is="emby-input" type="number" id="PlaylistOrphanRetentionDays" min="1" label="Days to wait for a replacement file" />
+                </div>
+                <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Save</span></button>
+            </form>
+        </div>
+    </div>
+    <script type="text/javascript">
+        (function () {
+            var pluginId = 'f00105b8-1aa4-49fe-9ee6-0c1de78d4323';
+            var bools = ['MergeAfterLibraryScan', 'MergeWhenItemsAdded', 'MergeMovies', 'MergeEpisodes',
+                'OnlyMergeWithinSameLibrary', 'MatchOnTitleWhenNoProviderIds', 'DryRun',
+                'PlaylistGuardEnabled', 'PlaylistAllowNameOnlyMatch'];
+            var page = document.querySelector('#FinFoldConfigPage');
+
+            page.addEventListener('pageshow', function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    bools.forEach(function (k) { page.querySelector('#' + k).checked = !!config[k]; });
+                    page.querySelector('#ItemAddedDelaySeconds').value = config.ItemAddedDelaySeconds;
+                    page.querySelector('#PlaylistOrphanRetentionDays').value = config.PlaylistOrphanRetentionDays;
+                    page.querySelector('#ExcludedPaths').value = (config.ExcludedPaths || []).join('\n');
+                    Dashboard.hideLoadingMsg();
+                });
+            });
+
+            page.querySelector('#FinFoldConfigForm').addEventListener('submit', function (e) {
+                e.preventDefault();
+                Dashboard.showLoadingMsg();
+                ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                    bools.forEach(function (k) { config[k] = page.querySelector('#' + k).checked; });
+                    config.ItemAddedDelaySeconds = parseInt(page.querySelector('#ItemAddedDelaySeconds').value, 10) || 60;
+                    config.PlaylistOrphanRetentionDays = parseInt(page.querySelector('#PlaylistOrphanRetentionDays').value, 10) || 30;
+                    config.ExcludedPaths = page.querySelector('#ExcludedPaths').value
+                        .split('\n').map(function (s) { return s.trim(); }).filter(function (s) { return s.length; });
+                    ApiClient.updatePluginConfiguration(pluginId, config).then(Dashboard.processPluginConfigurationUpdateResult);
+                });
+                return false;
+            });
+        })();
+    </script>
+</div>
+</body>
+</html>
