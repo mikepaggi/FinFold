@@ -91,6 +91,7 @@ cmd_start() {
   echo
   echo "Ready: http://localhost:$KIT_PORT  (user admin, password finfold)"
   echo "Next: ./kit.sh status, then follow the checklist in test-kit/README.md"
+  echo "Jellyfin keeps running until you run ./kit.sh stop (or ./kit.sh reset to delete everything)."
 }
 
 cmd_logs() {

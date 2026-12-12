@@ -33,6 +33,17 @@ Options:
 Running `start` again rebuilds and reinstalls the plugin and keeps the libraries, playlist and
 settings. To start completely fresh: `./kit.sh reset`, then `./kit.sh start`.
 
+## When you're done
+
+Jellyfin keeps running in the background until you stop it. It does not stop on its own when a test
+finishes, but it never starts by itself either (`restart: "no"`), so after quitting Docker Desktop or
+restarting the Mac it stays off until the next `./kit.sh start`.
+
+- `./kit.sh stop` stops the container and keeps the libraries, playlist and settings for next time.
+- `./kit.sh reset` stops it and deletes everything the kit made (`data` and `build`).
+- To also free the disk space of the Docker images (about 1.5 GB), delete `jellyfin/jellyfin:12.4`,
+  `mcr.microsoft.com/dotnet/sdk:10.0` and `python:3.13-alpine` in Docker Desktop, Images.
+
 ## What's in the sample library
 
 | Title | Files | What it tests |
