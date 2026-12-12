@@ -42,6 +42,12 @@ To undo a merge, open the item in Jellyfin and use "Split versions".
 
 `meta.json` says `targetAbi` 12.4.0.0, so the server must be 12.4 or newer.
 
+## Try it locally
+
+`test-kit/` runs a throwaway Jellyfin 12.4 in Docker with FinFold installed, sample duplicate videos and a
+test playlist. Only Docker Desktop is needed: `cd test-kit && ./kit.sh start`. See [test-kit/README.md](test-kit/README.md)
+for the step by step test checklist.
+
 ## Tests
 
 ```sh
