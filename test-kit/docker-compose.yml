@@ -1,0 +1,51 @@
+# Throwaway Jellyfin for testing FinFold. Everything lives in ./data and ./build,
+# so your real server is never touched. Use ./kit.sh rather than calling this directly.
+name: finfold-kit
+
+services:
+  jellyfin:
+    image: ${JELLYFIN_IMAGE:-jellyfin/jellyfin:12.4}
+    container_name: finfold-kit-jellyfin
+    ports:
+      - "${KIT_PORT:-8096}:8096"
+    volumes:
+      - ./data/config:/config
+      - ./data/cache:/cache
+      - ./data/media:/media
+    restart: "no"
+
+  # Builds FinFold.dll with the .NET 10 SDK, so the Mac needs no SDK.
+  build:
+    image: mcr.microsoft.com/dotnet/sdk:10.0
+    profiles: [tools]
+    volumes:
+      - ..:/src:ro
+      - ./build:/out
+      - nuget-cache:/root/.nuget/packages
+    environment:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    entrypoint: ["bash", "/src/test-kit/scripts/build.sh"]
+
+  # Makes tiny sample videos with the ffmpeg that ships inside the Jellyfin image.
+  media:
+    image: ${JELLYFIN_IMAGE:-jellyfin/jellyfin:12.4}
+    profiles: [tools]
+    volumes:
+      - ./data/media:/media
+      - ./scripts:/scripts:ro
+    entrypoint: ["bash", "/scripts/make-media.sh"]
+
+  # Talks to the Jellyfin API: first-run setup, status, scans, dry run switch, file swap.
+  kit:
+    image: python:3.13-alpine
+    profiles: [tools]
+    environment:
+      JELLYFIN_URL: http://jellyfin:8096
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./data/media:/media
+    entrypoint: ["python3", "-u", "/scripts/kit.py"]
+
+volumes:
+  nuget-cache:
