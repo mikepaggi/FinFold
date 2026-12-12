@@ -1,3 +1,4 @@
+using FinFold.History;
 using FinFold.Merging;
 using FinFold.Triggers;
 using MediaBrowser.Controller;
@@ -11,6 +12,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 {
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
+        serviceCollection.AddSingleton<HistoryStore>();
         serviceCollection.AddSingleton<MergeService>();
         serviceCollection.AddHostedService<ItemAddedWatcher>();
         FinFold.Playlists.PlaylistServices.Register(serviceCollection);

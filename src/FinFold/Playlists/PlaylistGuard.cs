@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using FinFold.History;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller.Entities;
@@ -28,6 +29,7 @@ public sealed class PlaylistGuard : IDisposable
     private readonly PlaylistSnapshot _snapshot;
     private readonly PlaylistGuardOptions _options;
     private readonly ILogger<PlaylistGuard> _logger;
+    private readonly HistoryStore? _history;
     private readonly string _orphanFile;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private List<OrphanedEntry> _orphans = [];
@@ -41,14 +43,17 @@ public sealed class PlaylistGuard : IDisposable
     /// <param name="options">The options.</param>
     /// <param name="appPaths">The application paths.</param>
     /// <param name="logger">The logger.</param>
+    /// <param name="history">Where repairs are recorded.</param>
     public PlaylistGuard(
         ILibraryManager libraryManager,
         IPlaylistManager playlistManager,
         PlaylistSnapshot snapshot,
         PlaylistGuardOptions options,
         IApplicationPaths appPaths,
-        ILogger<PlaylistGuard> logger)
+        ILogger<PlaylistGuard> logger,
+        HistoryStore history)
     {
+        _history = history;
         _libraryManager = libraryManager;
         _playlistManager = playlistManager;
         _snapshot = snapshot;
@@ -59,6 +64,21 @@ public sealed class PlaylistGuard : IDisposable
 
     /// <summary>Gets the number of entries waiting for a replacement.</summary>
     public int PendingCount => _orphans.Count;
+
+    /// <summary>Gets a copy of the entries waiting for a replacement.</summary>
+    /// <returns>The pending entries.</returns>
+    public async Task<IReadOnlyList<OrphanedEntry>> GetPendingAsync()
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return _orphans.ToList();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 
     /// <summary>Loads saved orphans and takes the first snapshot.</summary>
     public void Start()
@@ -164,7 +184,24 @@ public sealed class PlaylistGuard : IDisposable
         try
         {
             var cutoff = DateTime.UtcNow.AddDays(-_options.OrphanRetentionDays);
-            var expired = _orphans.RemoveAll(o => o.RemovedUtc < cutoff);
+            var expiredEntries = _orphans.Where(o => o.RemovedUtc < cutoff).ToList();
+            foreach (var orphan in expiredEntries)
+            {
+                _orphans.Remove(orphan);
+                _history?.RecordPlaylistRepair(new PlaylistRepairRecord
+                {
+                    TimeUtc = DateTime.UtcNow,
+                    Outcome = PlaylistRepairOutcome.GaveUp,
+                    PlaylistId = orphan.PlaylistId,
+                    PlaylistName = _libraryManager.GetItemById(orphan.PlaylistId)?.Name,
+                    Position = orphan.Position + 1,
+                    ItemName = orphan.Fingerprint.Name,
+                    OldItemId = orphan.OldItemId,
+                    RemovedUtc = orphan.RemovedUtc,
+                });
+            }
+
+            var expired = expiredEntries.Count;
             if (expired > 0)
             {
                 _logger.LogInformation("FinFold: gave up on {Count} playlist entries older than {Days} days", expired, _options.OrphanRetentionDays);
@@ -308,6 +345,20 @@ public sealed class PlaylistGuard : IDisposable
         var position = Math.Min(orphan.Position, live.Length);
         await _playlistManager.AddItemToPlaylistAsync(playlist.Id, [replacement.Id], position, Guid.Empty).ConfigureAwait(false);
         _snapshot.Refresh(playlist.Id);
+
+        _history?.RecordPlaylistRepair(new PlaylistRepairRecord
+        {
+            TimeUtc = DateTime.UtcNow,
+            Outcome = PlaylistRepairOutcome.Restored,
+            PlaylistId = playlist.Id,
+            PlaylistName = playlist.Name,
+            Position = position + 1,
+            ItemName = replacement.Name,
+            OldItemId = orphan.OldItemId,
+            NewItemId = replacement.Id,
+            NewItemPath = replacement.Path,
+            RemovedUtc = orphan.RemovedUtc,
+        });
 
         _logger.LogInformation("FinFold: restored '{Name}' in playlist '{Playlist}' at #{Position} (was {Old}, now {New})", replacement.Name, playlist.Name, position + 1, orphan.OldItemId, replacement.Id);
     }

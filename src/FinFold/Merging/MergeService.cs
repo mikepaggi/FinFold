@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FinFold.Configuration;
+using FinFold.History;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
@@ -18,6 +19,38 @@ namespace FinFold.Merging;
 /// <summary>Summary of one merge pass.</summary>
 public sealed record MergeReport(int Scanned, int GroupsMerged, int ItemsFolded, int Conflicts, int Failed);
 
+/// <summary>One group the next pass would merge, or a look-alike group it would skip.</summary>
+public sealed class PreviewGroup
+{
+    /// <summary>Gets or sets "Movie" or "Episode".</summary>
+    public string Kind { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the item the others would become versions of (null for a conflict).</summary>
+    public ItemRef? Primary { get; set; }
+
+    /// <summary>Gets or sets the other items (every item, for a conflict).</summary>
+    public List<ItemRef> Items { get; set; } = [];
+}
+
+/// <summary>What the next merge pass would do with the current settings.</summary>
+public sealed class MergePreview
+{
+    /// <summary>Gets or sets when the preview was made.</summary>
+    public DateTime CreatedUtc { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether Dry run is on right now.</summary>
+    public bool DryRun { get; set; }
+
+    /// <summary>Gets or sets how many items were checked.</summary>
+    public int Scanned { get; set; }
+
+    /// <summary>Gets or sets the groups that would be merged.</summary>
+    public List<PreviewGroup> Groups { get; set; } = [];
+
+    /// <summary>Gets or sets the look-alike groups that would be skipped because their provider ids differ.</summary>
+    public List<PreviewGroup> Conflicts { get; set; } = [];
+}
+
 /// <summary>
 /// Reads movies and episodes from the library, finds duplicates and merges them. Only one pass runs at a time.
 /// </summary>
@@ -29,31 +62,33 @@ public class MergeService
     private readonly ILogger<MergeService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Func<PluginConfiguration> _getConfig;
+    private readonly HistoryStore? _history;
 
-    public MergeService(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MergeService> logger)
-        : this(libraryManager, fileSystem, logger, () => Plugin.Instance?.Configuration ?? new PluginConfiguration())
+    public MergeService(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MergeService> logger, HistoryStore history)
+        : this(libraryManager, fileSystem, logger, () => Plugin.Instance?.Configuration ?? new PluginConfiguration(), history)
     {
     }
 
     /// <summary>Initializes a new instance with a custom settings source (used by tests).</summary>
-    internal MergeService(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MergeService> logger, Func<PluginConfiguration> getConfig)
+    internal MergeService(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MergeService> logger, Func<PluginConfiguration> getConfig, HistoryStore? history = null)
     {
         _libraryManager = libraryManager;
         _fileSystem = fileSystem;
         _logger = logger;
         _getConfig = getConfig;
+        _history = history;
         _merger = new VersionMerger(libraryManager);
     }
 
     /// <summary>Gets a value indicating whether a pass is running right now.</summary>
     public bool IsRunning => _gate.CurrentCount == 0;
 
-    public async Task<MergeReport> RunAsync(IProgress<double>? progress, CancellationToken cancellationToken)
+    public async Task<MergeReport> RunAsync(IProgress<double>? progress, CancellationToken cancellationToken, MergeTrigger trigger = MergeTrigger.ScheduledTask)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await RunCoreAsync(progress, cancellationToken).ConfigureAwait(false);
+            return await RunCoreAsync(progress, trigger, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -61,9 +96,41 @@ public class MergeService
         }
     }
 
-    private async Task<MergeReport> RunCoreAsync(IProgress<double>? progress, CancellationToken cancellationToken)
+    /// <summary>
+    /// Works out what the next pass would merge with the current settings, without changing anything
+    /// and without writing to the history. Ignores Dry run.
+    /// </summary>
+    /// <returns>The preview.</returns>
+    public MergePreview Preview()
     {
         var config = _getConfig();
+        var (candidates, videos, result) = Plan(config);
+        return new MergePreview
+        {
+            CreatedUtc = DateTime.UtcNow,
+            DryRun = config.DryRun,
+            Scanned = candidates.Count,
+            Groups = result.Groups.Select(g =>
+            {
+                var items = g.Items.Select(c => videos[c.Id]).ToList();
+                var primary = VersionMerger.ChoosePrimary(items);
+                return new PreviewGroup
+                {
+                    Kind = g.Items[0].Kind.ToString(),
+                    Primary = Ref(primary),
+                    Items = items.Where(i => !i.Id.Equals(primary.Id)).Select(Ref).ToList(),
+                };
+            }).ToList(),
+            Conflicts = result.Conflicts.Select(g => new PreviewGroup
+            {
+                Kind = g.Items[0].Kind.ToString(),
+                Items = g.Items.Select(c => Ref(videos[c.Id])).ToList(),
+            }).ToList(),
+        };
+    }
+
+    private (List<MediaCandidate> Candidates, Dictionary<Guid, Video> Videos, DuplicateSearchResult Result) Plan(PluginConfiguration config)
+    {
         var options = new MatchOptions
         {
             MatchOnTitleWhenNoProviderIds = config.MatchOnTitleWhenNoProviderIds,
@@ -82,8 +149,15 @@ public class MergeService
             AddCandidates(BaseItemKind.Episode, config, videos, candidates);
         }
 
+        return (candidates, videos, DuplicateFinder.Find(candidates, options));
+    }
+
+    private async Task<MergeReport> RunCoreAsync(IProgress<double>? progress, MergeTrigger trigger, CancellationToken cancellationToken)
+    {
+        var config = _getConfig();
+        var (candidates, videos, result) = Plan(config);
         progress?.Report(10);
-        var result = DuplicateFinder.Find(candidates, options);
+        var records = new List<MergeRecord>();
 
         foreach (var conflict in result.Conflicts)
         {
@@ -98,6 +172,18 @@ public class MergeService
         {
             cancellationToken.ThrowIfCancellationRequested();
             var items = group.Items.Select(c => videos[c.Id]).ToList();
+
+            // Capture names and paths before merging: the merge changes the items.
+            var chosen = VersionMerger.ChoosePrimary(items);
+            var record = new MergeRecord
+            {
+                TimeUtc = DateTime.UtcNow,
+                Trigger = trigger,
+                DryRun = config.DryRun,
+                Kind = group.Items[0].Kind.ToString(),
+                Primary = Ref(chosen),
+                Merged = items.Where(i => !i.Id.Equals(chosen.Id)).Select(Ref).ToList(),
+            };
 
             if (config.DryRun)
             {
@@ -115,15 +201,33 @@ public class MergeService
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     failed++;
+                    record.Failed = true;
+                    record.Error = ex.Message;
                     _logger.LogError(ex, "FinFold could not merge {Items}", Describe(group, videos));
                 }
             }
+
+            records.Add(record);
 
             progress?.Report(10 + (90.0 * ++done / Math.Max(1, result.Groups.Count)));
         }
 
         progress?.Report(100);
         var report = new MergeReport(candidates.Count, merged, folded, result.Conflicts.Count, failed);
+        _history?.RecordRun(
+            new MergeRunRecord
+            {
+                FinishedUtc = DateTime.UtcNow,
+                Trigger = trigger,
+                DryRun = config.DryRun,
+                Scanned = report.Scanned,
+                // In a dry run, count what would have been merged.
+                GroupsMerged = config.DryRun ? records.Count : report.GroupsMerged,
+                ItemsFolded = config.DryRun ? records.Sum(r => r.Merged.Count) : report.ItemsFolded,
+                Conflicts = report.Conflicts,
+                Failed = report.Failed,
+            },
+            records);
         _logger.LogInformation(
             "FinFold pass done: {Scanned} items checked, {Merged} groups merged, {Folded} copies folded, {Conflicts} conflicts skipped, {Failed} failed",
             report.Scanned,
@@ -229,6 +333,8 @@ public class MergeService
 
         return keys;
     }
+
+    private static ItemRef Ref(Video item) => new() { Id = item.Id, Name = item.Name, Path = item.Path };
 
     private static string Describe(DuplicateGroup group, Dictionary<Guid, Video> videos)
         => string.Join(" | ", group.Items.Select(c => videos.TryGetValue(c.Id, out var v) ? v.Path : c.Id.ToString()));

@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using FinFold.History;
 using FinFold.Merging;
 using MediaBrowser.Controller.Library;
 
@@ -24,6 +25,6 @@ public class MergeAfterScanTask : ILibraryPostScanTask
             return;
         }
 
-        await _mergeService.RunAsync(progress, cancellationToken).ConfigureAwait(false);
+        await _mergeService.RunAsync(progress, cancellationToken, MergeTrigger.LibraryScan).ConfigureAwait(false);
     }
 }

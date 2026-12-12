@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using FinFold.History;
 using FinFold.Merging;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.Movies;
@@ -80,7 +81,7 @@ public sealed class ItemAddedWatcher : IHostedService, IDisposable
                 return;
             }
 
-            await _mergeService.RunAsync(null, _stopping.Token).ConfigureAwait(false);
+            await _mergeService.RunAsync(null, _stopping.Token, MergeTrigger.NewItems).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
