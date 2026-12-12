@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using FinFold.History;
 using FinFold.Merging;
 using MediaBrowser.Model.Tasks;
 
@@ -29,7 +30,7 @@ public class MergeDuplicatesScheduledTask : IScheduledTask
     public string Category => "FinFold";
 
     public Task ExecuteAsync(IProgress<double> progress, CancellationToken cancellationToken)
-        => _mergeService.RunAsync(progress, cancellationToken);
+        => _mergeService.RunAsync(progress, cancellationToken, MergeTrigger.ScheduledTask);
 
     public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => Array.Empty<TaskTriggerInfo>();
 }

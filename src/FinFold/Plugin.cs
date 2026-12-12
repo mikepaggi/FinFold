@@ -23,6 +23,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
         Instance = this;
     }
 
+    /// <summary>The name of the history page (its URL is configurationpage?name=FinFoldHistory).</summary>
+    public const string HistoryPageName = "FinFoldHistory";
+
     public static Plugin? Instance { get; private set; }
 
     public override string Name => "FinFold";
@@ -40,6 +43,14 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             {
                 Name = Name,
                 EmbeddedResourcePath = string.Format(CultureInfo.InvariantCulture, "{0}.Configuration.configPage.html", GetType().Namespace)
+            },
+            new PluginPageInfo
+            {
+                Name = HistoryPageName,
+                DisplayName = "FinFold history",
+                EnableInMainMenu = true,
+                MenuIcon = "call_merge",
+                EmbeddedResourcePath = string.Format(CultureInfo.InvariantCulture, "{0}.Configuration.historyPage.html", GetType().Namespace)
             }
         };
     }

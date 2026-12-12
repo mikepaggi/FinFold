@@ -5,6 +5,9 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using FinFold.Api;
+using FinFold.History;
+using FinFold.Merging;
 using FinFold.Playlists;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Common.Configuration;
@@ -269,6 +272,7 @@ public sealed class PlaylistGuardTests : IDisposable
     private readonly PlaylistSnapshot _snapshot;
     private readonly Mock<PlaylistGuardOptions> _options = new() { CallBase = true };
     private readonly string _dataPath = Path.Combine(Path.GetTempPath(), "finfold-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly HistoryStore _history = new((string?)null);
     private readonly PlaylistGuard _guard;
 
     public PlaylistGuardTests()
@@ -293,7 +297,7 @@ public sealed class PlaylistGuardTests : IDisposable
     {
         var paths = new Mock<IApplicationPaths>();
         paths.Setup(p => p.DataPath).Returns(_dataPath);
-        return new PlaylistGuard(_lib.Manager.Object, _playlists.Manager.Object, _snapshot, _options.Object, paths.Object, NullLogger<PlaylistGuard>.Instance);
+        return new PlaylistGuard(_lib.Manager.Object, _playlists.Manager.Object, _snapshot, _options.Object, paths.Object, NullLogger<PlaylistGuard>.Instance, _history);
     }
 
     /// <summary>Jellyfin deletes the item (and its playlist rows) and then raises ItemRemoved.</summary>
@@ -497,6 +501,109 @@ public sealed class PlaylistGuardTests : IDisposable
         Assert.Equal(1, restored);
         Assert.Equal(new[] { alien.Id }, _playlists.Entries[p.Id]);
         Assert.Equal(0, guard.PendingCount);
+    }
+
+    [Fact]
+    public async Task RestoredEntryIsRecordedInTheHistory()
+    {
+        var before = _lib.Movie("Before", 2000);
+        var old = _lib.Movie("Heat", 1995, null, ("Imdb", "tt0113277"));
+        var p = _playlists.Create("Mix", before, old);
+        _guard.Start();
+        var upgrade = _lib.Movie("Heat", 1995, "/media/movies/Heat (1995)/Heat 4K.mkv", ("Imdb", "tt0113277"));
+
+        await Remove(old);
+
+        var repair = Assert.Single(_history.Read().PlaylistRepairs);
+        Assert.Equal(PlaylistRepairOutcome.Restored, repair.Outcome);
+        Assert.Equal(p.Id, repair.PlaylistId);
+        Assert.Equal("Mix", repair.PlaylistName);
+        Assert.Equal(2, repair.Position);
+        Assert.Equal(old.Id, repair.OldItemId);
+        Assert.Equal(upgrade.Id, repair.NewItemId);
+        Assert.Equal(upgrade.Path, repair.NewItemPath);
+    }
+
+    [Fact]
+    public async Task EntryWaitingForAReplacementIsNotHistoryYet()
+    {
+        var old = _lib.Movie("Heat", 1995, null, ("Imdb", "tt0113277"));
+        var p = _playlists.Create("P", old);
+        _guard.Start();
+
+        await Remove(old);
+
+        Assert.Empty(_history.Read().PlaylistRepairs);
+        var pending = Assert.Single(await _guard.GetPendingAsync());
+        Assert.Equal(p.Id, pending.PlaylistId);
+        Assert.Equal(old.Id, pending.OldItemId);
+    }
+
+    [Fact]
+    public async Task EntryAlreadyBackIsNotRecorded()
+    {
+        var old = _lib.Movie("Heat", 1995, null, ("Imdb", "tt0113277"));
+        var upgrade = _lib.Movie("Heat", 1995, null, ("Imdb", "tt0113277"));
+        var p = _playlists.Create("P", old, upgrade);
+        _guard.Start();
+
+        await Remove(old);
+
+        Assert.Equal(new[] { upgrade.Id }, _playlists.Entries[p.Id]);
+        Assert.Empty(_history.Read().PlaylistRepairs);
+    }
+
+    [Fact]
+    public async Task GivingUpIsRecordedInTheHistory()
+    {
+        var old = _lib.Movie("Heat", 1995, null, ("Imdb", "tt0113277"));
+        _playlists.Create("P", old);
+        _guard.Start();
+        await Remove(old);
+
+        var saved = JsonSerializer.Deserialize<List<OrphanedEntry>>(File.ReadAllText(OrphanFile))!;
+        saved[0].RemovedUtc = DateTime.UtcNow.AddDays(-31);
+        File.WriteAllText(OrphanFile, JsonSerializer.Serialize(saved));
+        using var guard = NewGuard();
+        guard.Start();
+
+        await guard.RepairAllAsync(CancellationToken.None);
+
+        var repair = Assert.Single(_history.Read().PlaylistRepairs);
+        Assert.Equal(PlaylistRepairOutcome.GaveUp, repair.Outcome);
+        Assert.Equal("Heat", repair.ItemName);
+        Assert.Equal("P", repair.PlaylistName);
+        Assert.Null(repair.NewItemId);
+    }
+
+    [Fact]
+    public async Task HistoryApiShowsRepairsAndWaitingEntries()
+    {
+        var restored = _lib.Movie("Heat", 1995, null, ("Imdb", "tt0113277"));
+        var waiting = _lib.Movie("Alien", 1979, null, ("Imdb", "tt0078748"));
+        var p = _playlists.Create("Mix", restored, waiting);
+        _guard.Start();
+        _lib.Movie("Heat", 1995, null, ("Imdb", "tt0113277"));
+        await Remove(restored);
+        await Remove(waiting);
+
+        var merge = new MergeService(_lib.Manager.Object, Mock.Of<MediaBrowser.Model.IO.IFileSystem>(), NullLogger<MergeService>.Instance, () => new FinFold.Configuration.PluginConfiguration(), _history);
+        var controller = new FinFoldController(_history, merge, _guard, _options.Object, _lib.Manager.Object);
+        var response = (await controller.GetHistory()).Value!;
+
+        Assert.False(response.MergeRunning);
+        Assert.Equal("Heat", Assert.Single(response.PlaylistRepairs).ItemName);
+        var pending = Assert.Single(response.PendingPlaylistEntries);
+        Assert.Equal("Mix", pending.PlaylistName);
+        Assert.Equal(p.Id, pending.PlaylistId);
+        Assert.Equal(2, pending.Position);
+        Assert.Equal("Alien", pending.ItemName);
+        Assert.Equal(pending.RemovedUtc.AddDays(30), pending.GivesUpUtc);
+
+        controller.ClearHistory();
+        response = (await controller.GetHistory()).Value!;
+        Assert.Empty(response.PlaylistRepairs);
+        Assert.Single(response.PendingPlaylistEntries); // clearing history keeps entries still waiting
     }
 
     [Fact]

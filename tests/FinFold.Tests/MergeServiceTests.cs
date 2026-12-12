@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FinFold.Configuration;
+using FinFold.History;
 using FinFold.Merging;
 using FinFold.Triggers;
 using MediaBrowser.Controller.Entities;
@@ -21,6 +22,7 @@ public class MergeServiceTests
     private readonly FakeLibrary _lib = new();
     private readonly Mock<IFileSystem> _fs = new();
     private readonly PluginConfiguration _config = new();
+    private readonly HistoryStore _history = new((string?)null);
 
     public MergeServiceTests()
     {
@@ -28,7 +30,7 @@ public class MergeServiceTests
             .Returns((string parent, string path) => path.StartsWith(parent.TrimEnd('/') + "/", StringComparison.Ordinal));
     }
 
-    private MergeService Service() => new(_lib.Manager.Object, _fs.Object, NullLogger<MergeService>.Instance, () => _config);
+    private MergeService Service() => new(_lib.Manager.Object, _fs.Object, NullLogger<MergeService>.Instance, () => _config, _history);
 
     private Task<MergeReport> Run() => Service().RunAsync(null, CancellationToken.None);
 
@@ -88,6 +90,136 @@ public class MergeServiceTests
         Assert.Null(a.PrimaryVersionId);
         Assert.Null(b.PrimaryVersionId);
         _lib.Manager.Verify(m => m.UpdateItemAsync(It.IsAny<BaseItem>(), It.IsAny<BaseItem>(), It.IsAny<MediaBrowser.Controller.Library.ItemUpdateType>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task MergeIsRecordedInTheHistory()
+    {
+        var a = _lib.Movie("Alien", 1979, "/media/movies/Alien/a.mkv", ("Tmdb", "348"));
+        var b = _lib.Movie("Alien", 1979, "/media/movies/Alien/b.mkv", ("Tmdb", "348"));
+
+        await Service().RunAsync(null, CancellationToken.None, MergeTrigger.NewItems);
+
+        var h = _history.Read();
+        var merge = Assert.Single(h.Merges);
+        var primary = a.PrimaryVersionId.HasValue ? b : a;
+        var other = a.PrimaryVersionId.HasValue ? a : b;
+        Assert.Equal(primary.Id, merge.Primary.Id);
+        Assert.Equal(primary.Path, merge.Primary.Path);
+        Assert.Equal(other.Id, Assert.Single(merge.Merged).Id);
+        Assert.Equal("Movie", merge.Kind);
+        Assert.Equal(MergeTrigger.NewItems, merge.Trigger);
+        Assert.False(merge.DryRun);
+        Assert.False(merge.Failed);
+
+        var run = Assert.Single(h.Runs);
+        Assert.Equal(MergeTrigger.NewItems, run.Trigger);
+        Assert.Equal(2, run.Scanned);
+        Assert.Equal(1, run.GroupsMerged);
+        Assert.Equal(1, run.ItemsFolded);
+    }
+
+    [Fact]
+    public async Task DryRunIsRecordedAsWouldMerge()
+    {
+        _config.DryRun = true;
+        _lib.Movie("Alien", 1979, null, ("Tmdb", "348"));
+        _lib.Movie("Alien", 1979, null, ("Tmdb", "348"));
+        _lib.Movie("Alien", 1979, null, ("Tmdb", "348"));
+
+        await Run();
+        await Run();
+
+        var h = _history.Read();
+        var merge = Assert.Single(h.Merges); // the second dry run replaced the first
+        Assert.True(merge.DryRun);
+        Assert.Equal(2, merge.Merged.Count);
+        Assert.Equal(2, h.Runs.Count);
+        Assert.All(h.Runs, r => Assert.True(r.DryRun));
+        Assert.Equal(1, h.Runs[0].GroupsMerged);
+        Assert.Equal(2, h.Runs[0].ItemsFolded);
+    }
+
+    [Fact]
+    public async Task RunWithNothingToMergeIsStillListed()
+    {
+        _lib.Movie("Alien", 1979, null, ("Tmdb", "348"));
+
+        await Service().RunAsync(null, CancellationToken.None, MergeTrigger.LibraryScan);
+
+        var h = _history.Read();
+        Assert.Empty(h.Merges);
+        Assert.Equal(MergeTrigger.LibraryScan, Assert.Single(h.Runs).Trigger);
+    }
+
+    [Fact]
+    public async Task FailedMergeIsRecordedAsFailed()
+    {
+        var a = _lib.Movie("Alien", 1979, null, ("Tmdb", "348"));
+        _lib.Movie("Alien", 1979, null, ("Tmdb", "348"));
+        _lib.Manager.Setup(m => m.RerouteLinkedChildReferencesAsync(It.IsAny<Guid>(), It.IsAny<Guid>()))
+            .ThrowsAsync(new InvalidOperationException("database is locked"));
+
+        var report = await Run();
+
+        Assert.Equal(1, report.Failed);
+        var merge = Assert.Single(_history.Read().Merges);
+        Assert.True(merge.Failed);
+        Assert.Equal("database is locked", merge.Error);
+        Assert.Equal(1, _history.Read().Runs[0].Failed);
+    }
+
+    [Fact]
+    public void PreviewListsWhatWouldBeMergedAndChangesNothing()
+    {
+        var a = _lib.Movie("Alien", 1979, null, ("Tmdb", "348"));
+        var b = _lib.Movie("Alien", 1979, null, ("Tmdb", "348"));
+        var heat1 = _lib.Movie("Heat", 1995, null, ("Tmdb", "949"), ("Imdb", "tt0113277"));
+        var heat2 = _lib.Movie("Heat", 1986, null, ("Tmdb", "111"), ("Imdb", "tt0113277"));
+
+        var preview = Service().Preview();
+
+        Assert.Equal(4, preview.Scanned);
+        Assert.False(preview.DryRun);
+        var group = Assert.Single(preview.Groups);
+        Assert.Equal("Movie", group.Kind);
+        Assert.Equal(new[] { a.Id, b.Id }.OrderBy(x => x), new[] { group.Primary!.Id, Assert.Single(group.Items).Id }.OrderBy(x => x));
+        var conflict = Assert.Single(preview.Conflicts);
+        Assert.Null(conflict.Primary);
+        Assert.Equal(2, conflict.Items.Count);
+
+        Assert.Null(a.PrimaryVersionId);
+        Assert.Null(b.PrimaryVersionId);
+        Assert.Empty(_history.Read().Runs);
+        _lib.Manager.Verify(m => m.UpdateItemAsync(It.IsAny<BaseItem>(), It.IsAny<BaseItem>(), It.IsAny<MediaBrowser.Controller.Library.ItemUpdateType>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task PreviewPicksTheSamePrimaryAsTheRealMerge()
+    {
+        var a = _lib.Movie("Alien", 1979, null, ("Tmdb", "348"));
+        var b = _lib.Movie("Alien", 1979, null, ("Tmdb", "348"));
+
+        var planned = Service().Preview().Groups.Single().Primary!.Id;
+        await Run();
+
+        var actual = a.PrimaryVersionId.HasValue ? b.Id : a.Id;
+        Assert.Equal(planned, actual);
+    }
+
+    [Fact]
+    public void PreviewReportsDryRunAndFollowsSettings()
+    {
+        _config.DryRun = true;
+        _config.MergeMovies = false;
+        _lib.Movie("Alien", 1979, null, ("Tmdb", "348"));
+        _lib.Movie("Alien", 1979, null, ("Tmdb", "348"));
+
+        var preview = Service().Preview();
+
+        Assert.True(preview.DryRun);
+        Assert.Empty(preview.Groups);
+        Assert.Equal(0, preview.Scanned);
     }
 
     [Fact]

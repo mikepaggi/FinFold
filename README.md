@@ -27,16 +27,35 @@ Dashboard, Plugins, FinFold:
 | Only merge items in the same library | on |
 | Match on title and year when an item has no provider id | off (riskier) |
 | Folders to never touch | none |
-| Dry run (only log what would be merged) | off |
+| Dry run (only list what would be merged) | off |
 
-Tip: turn on **Dry run** first, run the scheduled task, and read the server log before letting it merge for real.
+Tip: turn on **Dry run** first, then open the history page and press **Preview next merge** before letting it merge
+for real.
+
+## History page
+
+Dashboard, FinFold history (also linked from the settings page) shows:
+
+- **Preview next merge**: what the next run would merge with the current settings, and which look-alikes it would
+  skip. Nothing is changed.
+- **Recent merge runs**: when each run happened, what started it (library scan, new items, scheduled task), whether it
+  was a dry run, and how many items were checked, merged, skipped or failed.
+- **Merged items**: which copy was kept as the main version and which were added as versions. With Dry run on, the
+  latest dry run's list is shown, marked "Dry run, not merged".
+- **Playlist entries put back**: playlist, position, item and the new file, or "gave up" when no replacement showed up
+  in time.
+- **Playlist entries waiting for a replacement**, and when FinFold gives up on each.
+
+The history is saved in `<data>/finfold/history.json` (`/config/data/finfold/` in the official Docker image). It keeps
+the last 500 merges, 500 playlist repairs and 100 runs, for up to 90 days. **Clear history** empties it. The page uses
+admin-only endpoints: `GET /FinFold/History`, `GET /FinFold/Preview` and `DELETE /FinFold/History`.
 
 To undo a merge, open the item in Jellyfin and use "Split versions".
 
 ## Install by hand
 
 1. Build: `dotnet publish src/FinFold -c Release -o out` (needs the .NET 10 SDK).
-2. Create a folder `plugins/FinFold_0.1.0.0` in Jellyfin's config directory (in the official Docker image that is
+2. Create a folder `plugins/FinFold_0.2.0.0` in Jellyfin's config directory (in the official Docker image that is
    `/config/plugins/`), and copy `out/FinFold.dll` and `meta.json` into it.
 3. Restart Jellyfin.
 

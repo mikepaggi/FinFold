@@ -2,7 +2,9 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using FinFold.Api;
 using FinFold.Configuration;
+using FinFold.History;
 using FinFold.Merging;
 using FinFold.Playlists;
 using MediaBrowser.Common.Configuration;
@@ -39,6 +41,8 @@ public class PluginWiringTests
 
         Assert.NotNull(provider.GetRequiredService<MergeService>());
         Assert.NotNull(provider.GetRequiredService<IPlaylistRepointer>());
+        Assert.NotNull(provider.GetRequiredService<HistoryStore>());
+        Assert.NotNull(ActivatorUtilities.CreateInstance<FinFoldController>(provider)); // controllers are built from the same services
         var hosted = provider.GetServices<IHostedService>().Select(s => s.GetType().Name).ToList();
         Assert.Contains("ItemAddedWatcher", hosted);
         Assert.Contains("PlaylistGuardHost", hosted);
@@ -70,6 +74,54 @@ public class PluginWiringTests
         {
             Assert.Contains($"id=\"{name}\"", html, StringComparison.Ordinal);
         }
+    }
+
+    [Fact]
+    public void EveryPluginPageIsEmbedded()
+    {
+        var plugin = (Plugin)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Plugin));
+        var pages = plugin.GetPages().ToList();
+        Assert.Equal(2, pages.Count);
+        Assert.Contains(pages, p => p.Name == Plugin.HistoryPageName && p.EnableInMainMenu);
+        foreach (var page in pages)
+        {
+            using var stream = typeof(Plugin).Assembly.GetManifestResourceStream(page.EmbeddedResourcePath);
+            Assert.True(stream is not null, page.EmbeddedResourcePath + " is not embedded");
+        }
+    }
+
+    [Fact]
+    public void HistoryPageCallsTheControllersRoutes()
+    {
+        using var stream = typeof(Plugin).Assembly.GetManifestResourceStream("FinFold.Configuration.historyPage.html");
+        var html = new StreamReader(stream!).ReadToEnd();
+
+        var routes = typeof(FinFoldController).GetMethods()
+            .SelectMany(m => m.GetCustomAttributes<Microsoft.AspNetCore.Mvc.Routing.HttpMethodAttribute>())
+            .Select(a => "FinFold/" + a.Template)
+            .Distinct()
+            .ToList();
+        Assert.Equal(new[] { "FinFold/History", "FinFold/Preview" }, routes.OrderBy(r => r));
+        foreach (var route in routes)
+        {
+            Assert.Contains($"'{route}'", html, StringComparison.Ordinal);
+        }
+
+        var auth = typeof(FinFoldController).GetCustomAttribute<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>();
+        Assert.Equal("RequiresElevation", auth?.Policy); // admins only
+    }
+
+    [Fact]
+    public void SettingsAndHistoryPagesLinkToEachOther()
+    {
+        string Read(string name)
+        {
+            using var stream = typeof(Plugin).Assembly.GetManifestResourceStream($"FinFold.Configuration.{name}.html");
+            return new StreamReader(stream!).ReadToEnd();
+        }
+
+        Assert.Contains("'" + Plugin.HistoryPageName + "'", Read("configPage"), StringComparison.Ordinal);
+        Assert.Contains("'FinFold'", Read("historyPage"), StringComparison.Ordinal);
     }
 
     [Fact]

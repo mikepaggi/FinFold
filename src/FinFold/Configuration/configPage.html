@@ -11,6 +11,7 @@
             <h2 class="sectionTitle">FinFold</h2>
             <p>Merges movies and episodes that are in your library more than once into one item with several versions.
                You can also run it by hand under Dashboard, Scheduled Tasks, "Merge duplicate media".</p>
+            <p><a is="emby-linkbutton" class="button-link" href="#" id="FinFoldOpenHistory">See what FinFold merged and repaired, and preview the next merge</a></p>
             <form id="FinFoldConfigForm">
                 <h3>When to merge</h3>
                 <div class="checkboxContainer checkboxContainer-withDescription">
@@ -38,7 +39,7 @@
                 </div>
                 <div class="checkboxContainer checkboxContainer-withDescription">
                     <label><input is="emby-checkbox" type="checkbox" id="DryRun" /><span>Dry run</span></label>
-                    <div class="fieldDescription">Only write what would be merged to the server log.</div>
+                    <div class="fieldDescription">Only list what would be merged (in the server log and on the history page). Use Preview on the history page to check before turning this off.</div>
                 </div>
                 <h3>Playlists</h3>
                 <div class="checkboxContainer checkboxContainer-withDescription">
@@ -73,6 +74,12 @@
                     page.querySelector('#ExcludedPaths').value = (config.ExcludedPaths || []).join('\n');
                     Dashboard.hideLoadingMsg();
                 });
+            });
+
+            page.querySelector('#FinFoldOpenHistory').addEventListener('click', function (e) {
+                e.preventDefault();
+                var url = Dashboard.getPluginUrl ? Dashboard.getPluginUrl('FinFoldHistory') : 'configurationpage?name=FinFoldHistory';
+                Dashboard.navigate(url);
             });
 
             page.querySelector('#FinFoldConfigForm').addEventListener('submit', function (e) {

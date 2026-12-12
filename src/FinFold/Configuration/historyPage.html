@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>FinFold history</title>
+</head>
+<body>
+<div id="FinFoldHistoryPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-button">
+    <style>
+        #FinFoldHistoryPage .ff-table { width: 100%; border-collapse: collapse; margin: .5em 0 1.5em; }
+        #FinFoldHistoryPage .ff-table th, #FinFoldHistoryPage .ff-table td { text-align: left; padding: .45em .6em; vertical-align: top; border-bottom: 1px solid rgba(128,128,128,.25); }
+        #FinFoldHistoryPage .ff-table th { font-weight: 600; opacity: .8; white-space: nowrap; }
+        #FinFoldHistoryPage .ff-path { font-size: .85em; opacity: .75; word-break: break-all; }
+        #FinFoldHistoryPage .ff-tag { display: inline-block; font-size: .75em; padding: .1em .5em; border-radius: 1em; margin-left: .4em; border: 1px solid currentColor; opacity: .85; }
+        #FinFoldHistoryPage .ff-bad { color: #e57373; }
+        #FinFoldHistoryPage .ff-ok { color: #81c784; }
+        #FinFoldHistoryPage .ff-muted { opacity: .7; }
+        #FinFoldHistoryPage .ff-actions { display: flex; flex-wrap: wrap; gap: .5em; margin: 1em 0; }
+        #FinFoldHistoryPage .ff-actions .emby-button { margin: 0; }
+        #FinFoldHistoryPage .ff-note { padding: .8em 1em; border-left: 3px solid #00a4dc; background: rgba(0,164,220,.08); margin: .5em 0 1em; }
+    </style>
+    <div data-role="content">
+        <div class="content-primary">
+            <h2 class="sectionTitle">FinFold history</h2>
+            <p>What FinFold merged and which playlist entries it put back. <a is="emby-linkbutton" class="button-link" href="#" id="FinFoldOpenSettings">FinFold settings</a></p>
+
+            <div class="ff-actions">
+                <button is="emby-button" type="button" class="raised button-submit emby-button" id="FinFoldPreviewButton"><span>Preview next merge</span></button>
+                <button is="emby-button" type="button" class="raised emby-button" id="FinFoldRefreshButton"><span>Refresh</span></button>
+            </div>
+
+            <div id="FinFoldPreview"></div>
+
+            <h3>Recent merge runs</h3>
+            <div id="FinFoldRuns"></div>
+
+            <h3>Merged items</h3>
+            <div id="FinFoldMerges"></div>
+
+            <h3>Playlist entries put back</h3>
+            <div id="FinFoldRepairs"></div>
+
+            <h3>Playlist entries waiting for a replacement</h3>
+            <div id="FinFoldPending"></div>
+
+            <div class="ff-actions">
+                <button is="emby-button" type="button" class="raised emby-button" id="FinFoldClearButton"><span>Clear history</span></button>
+            </div>
+            <p class="fieldDescription">FinFold keeps the last 500 merges and 500 playlist repairs, for up to 90 days.</p>
+        </div>
+    </div>
+    <script type="text/javascript">
+        (function () {
+            var page = document.querySelector('#FinFoldHistoryPage');
+            var triggers = { LibraryScan: 'Library scan', NewItems: 'New items', ScheduledTask: 'Scheduled task' };
+
+            function esc(v) {
+                return String(v === null || v === undefined ? '' : v)
+                    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            }
+
+            function when(utc) {
+                if (!utc) { return ''; }
+                var d = new Date(/Z$|[+-]\d\d:\d\d$/.test(utc) ? utc : utc + 'Z');
+                return isNaN(d) ? esc(utc) : esc(d.toLocaleString());
+            }
+
+            function tag(text, cls) { return '<span class="ff-tag ' + (cls || '') + '">' + esc(text) + '</span>'; }
+
+            function item(ref) {
+                if (!ref) { return ''; }
+                return '<div>' + esc(ref.Name) + '</div><div class="ff-path">' + esc(ref.Path) + '</div>';
+            }
+
+            function table(headers, rows, empty) {
+                if (!rows.length) { return '<p class="ff-muted">' + esc(empty) + '</p>'; }
+                return '<table class="ff-table"><thead><tr>' + headers.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') +
+                    '</tr></thead><tbody>' + rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + c + '</td>'; }).join('') + '</tr>'; }).join('') +
+                    '</tbody></table>';
+            }
+
+            function render(h) {
+                page.querySelector('#FinFoldRuns').innerHTML = (h.MergeRunning ? '<div class="ff-note">A merge run is going on right now.</div>' : '') +
+                    table(['When', 'Started by', 'Checked', 'Merged', 'Copies folded', 'Skipped (conflicts)', 'Failed'],
+                        h.Runs.slice(0, 20).map(function (r) {
+                            return [when(r.FinishedUtc) + (r.DryRun ? tag('Dry run') : ''), esc(triggers[r.Trigger] || r.Trigger), esc(r.Scanned),
+                                esc(r.GroupsMerged), esc(r.ItemsFolded), esc(r.Conflicts), r.Failed ? '<span class="ff-bad">' + esc(r.Failed) + '</span>' : '0'];
+                        }), 'No merge runs yet.');
+
+                page.querySelector('#FinFoldMerges').innerHTML = table(['When', 'Kept as main version', 'Added as versions'],
+                    h.Merges.map(function (m) {
+                        var tags = (m.DryRun ? tag('Dry run, not merged') : '') + (m.Failed ? tag('Failed', 'ff-bad') : '');
+                        var err = m.Failed && m.Error ? '<div class="ff-path ff-bad">' + esc(m.Error) + '</div>' : '';
+                        return [when(m.TimeUtc) + '<div class="ff-path">' + esc(triggers[m.Trigger] || m.Trigger) + '</div>',
+                            item(m.Primary) + tags + err, m.Merged.map(item).join('')];
+                    }), 'Nothing merged yet.');
+
+                page.querySelector('#FinFoldRepairs').innerHTML = table(['When', 'Playlist', 'Position', 'Item', 'Result'],
+                    h.PlaylistRepairs.map(function (p) {
+                        var result = p.Outcome === 'Restored'
+                            ? '<span class="ff-ok">Put back</span><div class="ff-path">' + esc(p.NewItemPath) + '</div>'
+                            : '<span class="ff-bad">Gave up, no replacement file</span>';
+                        return [when(p.TimeUtc), esc(p.PlaylistName || p.PlaylistId), '#' + esc(p.Position), esc(p.ItemName), result];
+                    }), 'No playlist entries needed fixing yet.');
+
+                page.querySelector('#FinFoldPending').innerHTML = table(['Playlist', 'Position', 'Item', 'Removed', 'Gives up'],
+                    h.PendingPlaylistEntries.map(function (p) {
+                        return [esc(p.PlaylistName || p.PlaylistId), '#' + esc(p.Position), esc(p.ItemName), when(p.RemovedUtc), when(p.GivesUpUtc)];
+                    }), 'Nothing is waiting.');
+            }
+
+            function renderPreview(p) {
+                var html = '<h3>Next merge preview</h3>';
+                html += '<div class="ff-note">Checked ' + esc(p.Scanned) + ' items: ' + esc(p.Groups.length) + ' group(s) would be merged' +
+                    (p.Conflicts.length ? ', ' + esc(p.Conflicts.length) + ' look-alike group(s) would be skipped because their ids differ' : '') + '.' +
+                    (p.DryRun ? ' Dry run is on, so nothing is merged until you turn it off in settings.' : ' Dry run is off, so the next run will merge these.') + '</div>';
+                html += table(['Type', 'Kept as main version', 'Would be added as versions'],
+                    p.Groups.map(function (g) { return [esc(g.Kind), item(g.Primary), g.Items.map(item).join('')]; }),
+                    'Nothing to merge right now.');
+                if (p.Conflicts.length) {
+                    html += '<h3>Skipped look-alikes</h3>' + table(['Type', 'Items'],
+                        p.Conflicts.map(function (g) { return [esc(g.Kind), g.Items.map(item).join('')]; }), '');
+                }
+                page.querySelector('#FinFoldPreview').innerHTML = html;
+            }
+
+            function fail(err) {
+                Dashboard.hideLoadingMsg();
+                console.error('FinFold', err);
+                Dashboard.alert ? Dashboard.alert('FinFold could not load this. Check the server log.') : null;
+            }
+
+            function load() {
+                Dashboard.showLoadingMsg();
+                ApiClient.getJSON(ApiClient.getUrl('FinFold/History')).then(function (h) {
+                    render(h);
+                    Dashboard.hideLoadingMsg();
+                }, fail);
+            }
+
+            page.addEventListener('pageshow', load);
+            page.querySelector('#FinFoldRefreshButton').addEventListener('click', load);
+
+            page.querySelector('#FinFoldPreviewButton').addEventListener('click', function () {
+                Dashboard.showLoadingMsg();
+                ApiClient.getJSON(ApiClient.getUrl('FinFold/Preview')).then(function (p) {
+                    renderPreview(p);
+                    Dashboard.hideLoadingMsg();
+                }, fail);
+            });
+
+            page.querySelector('#FinFoldClearButton').addEventListener('click', function () {
+                if (!window.confirm('Clear FinFold\'s merge and playlist history? Entries still waiting for a replacement are kept.')) { return; }
+                Dashboard.showLoadingMsg();
+                ApiClient.ajax({ type: 'DELETE', url: ApiClient.getUrl('FinFold/History') }).then(load, fail);
+            });
+
+            page.querySelector('#FinFoldOpenSettings').addEventListener('click', function (e) {
+                e.preventDefault();
+                Dashboard.navigate(Dashboard.getPluginUrl ? Dashboard.getPluginUrl('FinFold') : 'configurationpage?name=FinFold');
+            });
+        })();
+    </script>
+</div>
+</body>
+</html>
