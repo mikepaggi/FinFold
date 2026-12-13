@@ -97,4 +97,42 @@ public class VersionMerger
         await primary.UpdateToRepositoryAsync(ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
         return primary;
     }
+
+    /// <summary>
+    /// Gives a merged item and all of its versions the earliest "date added" among them, so a copy that
+    /// was just added doesn't push the movie or episode back to the top of "Recently added" / "Latest".
+    /// Jellyfin sorts those lists by DateCreated, and when versions sit in different library folders
+    /// it shows the group at the newest version's date.
+    /// </summary>
+    /// <returns>How many items had their date added moved back.</returns>
+    public async Task<int> KeepEarliestDateAddedAsync(Video primary, CancellationToken cancellationToken)
+    {
+        var group = new List<Video> { primary };
+        foreach (var linked in primary.LinkedAlternateVersions)
+        {
+            if (linked.ItemId.HasValue && _libraryManager.GetItemById(linked.ItemId.Value) is Video version
+                && !group.Any(v => v.Id.Equals(version.Id)))
+            {
+                group.Add(version);
+            }
+        }
+
+        var known = group.Where(v => v.DateCreated > DateTime.MinValue).ToList();
+        if (group.Count < 2 || known.Count == 0)
+        {
+            return 0;
+        }
+
+        var earliest = known.Min(v => v.DateCreated);
+        var changed = 0;
+        foreach (var video in group.Where(v => v.DateCreated > earliest))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            video.DateCreated = earliest;
+            await video.UpdateToRepositoryAsync(ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
+            changed++;
+        }
+
+        return changed;
+    }
 }

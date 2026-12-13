@@ -212,6 +212,29 @@ public class MergeService
             progress?.Report(10 + (90.0 * ++done / Math.Max(1, result.Groups.Count)));
         }
 
+        var datesKept = 0;
+        if (config.KeepOriginalDateAdded && !config.DryRun)
+        {
+            // Also covers groups merged earlier (by FinFold before this setting, or by hand in Jellyfin).
+            foreach (var video in videos.Values.Where(v => !v.PrimaryVersionId.HasValue && v.LinkedAlternateVersions.Length > 0))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    datesKept += await _merger.KeepEarliestDateAddedAsync(video, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogError(ex, "FinFold could not keep the original date added of {Path}", video.Path);
+                }
+            }
+
+            if (datesKept > 0)
+            {
+                _logger.LogInformation("FinFold moved the date added of {Count} merged versions back to when the movie or episode was first added", datesKept);
+            }
+        }
+
         progress?.Report(100);
         var report = new MergeReport(candidates.Count, merged, folded, result.Conflicts.Count, failed);
         _history?.RecordRun(

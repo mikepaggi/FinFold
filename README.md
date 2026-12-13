@@ -12,12 +12,18 @@ result as Jellyfin's built-in "Merge versions", but automatic.
 - **Merges them** into one item with several versions, using the same steps as Jellyfin's `POST /Videos/MergeVersions`.
   That includes re-pointing playlist and collection entries from the hidden copy to the visible one, so playlists keep
   working.
+- **Keeps duplicates out of "Recently added".** A merged movie or episode keeps the date its first copy was added, so
+  adding a second copy (even a better one that becomes the main version) doesn't bring it back to the top of
+  "Latest" / "Recently added" for your users. Groups merged earlier, by FinFold or by hand, are fixed on the next run.
+  Limits: until the merge runs (right after the scan, or about a minute after real-time monitoring adds the file) the
+  copy is a separate item and can briefly show as new; apps that already loaded the home screen keep showing it until
+  they refresh; and notification or webhook plugins announce the new file the moment Jellyfin adds it.
 - **Keeps playlists and collections intact** when a file is replaced or upgraded under a new name. Jellyfin drops
   the old item from every playlist and collection when it removes it; FinFold remembers those entries and puts the new
   file back in the same playlists (at the same position) and collections once it shows up. It waits up to 30 days and
   also retries every 6 hours ("Repair playlists" scheduled task).
 - **Runs automatically** at the end of every library scan, and a minute after new movies or episodes are added (for
-  example by real-time monitoring). It can also be run by hand from Dashboard, Scheduled Tasks, "Merge duplicate media".
+  example by real-time monitoring) or after a new item's metadata arrives. It can also be run by hand from Dashboard, Scheduled Tasks, "Merge duplicate media".
 
 ## Settings
 
@@ -29,6 +35,7 @@ Dashboard, Plugins, FinFold:
 | Merge when new items are added (and the delay) | on, 60 s |
 | Movies / Episodes | both on |
 | Only merge items in the same library | on |
+| Keep the original date added (keeps merged duplicates out of Recently added) | on |
 | Match on title and year when an item has no provider id | off (riskier) |
 | Folders to never touch | none |
 | Dry run (only list what would be merged) | off |
@@ -63,7 +70,7 @@ To undo a merge, open the item in Jellyfin and use "Split versions".
 ## Install by hand
 
 1. Build: `dotnet publish src/FinFold -c Release -o out` (needs the .NET 10 SDK).
-2. Create a folder `plugins/FinFold_0.2.0.0` in Jellyfin's config directory (in the official Docker image that is
+2. Create a folder `plugins/FinFold_0.3.0.0` in Jellyfin's config directory (in the official Docker image that is
    `/config/plugins/`), and copy `out/FinFold.dll` and `meta.json` into it.
 3. Restart Jellyfin.
 

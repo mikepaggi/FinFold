@@ -17,6 +17,12 @@ public partial class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets how long to wait after the last added item before merging (lets a batch of adds settle).</summary>
     public int ItemAddedDelaySeconds { get; set; } = 60;
 
+    /// <summary>
+    /// Gets or sets a value indicating whether merged items keep the earliest "date added" of their versions,
+    /// so an added duplicate doesn't show up again under "Recently added" / "Latest".
+    /// </summary>
+    public bool KeepOriginalDateAdded { get; set; } = true;
+
     /// <summary>Gets or sets a value indicating whether movies are merged.</summary>
     public bool MergeMovies { get; set; } = true;
 

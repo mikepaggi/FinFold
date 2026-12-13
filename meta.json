@@ -1,12 +1,12 @@
 {
   "category": "General",
-  "changelog": "Adds a FinFold history page: recent merges, playlist entries put back, entries still waiting, and a preview of the next merge.",
+  "changelog": "Merged movies and episodes keep the date their first copy was added, so a new duplicate no longer shows up as new under Recently added / Latest. New items are merged as soon as their metadata arrives.",
   "description": "Automatically merges duplicate movies and episodes into one item with multiple versions, after library scans and when new items are added.",
   "guid": "f00105b8-1aa4-49fe-9ee6-0c1de78d4323",
   "name": "FinFold",
   "overview": "Fold duplicate media into one item",
   "owner": "mikepaggi",
   "targetAbi": "12.4.0.0",
-  "timestamp": "2026-12-12T00:00:00.0000000Z",
-  "version": "0.2.0.0"
+  "timestamp": "2026-12-13T00:00:00.0000000Z",
+  "version": "0.3.0.0"
 }
