@@ -60,7 +60,7 @@ public sealed class FakeLibrary
             Id = Guid.NewGuid(),
             Name = name,
             ProductionYear = year,
-            Path = path ?? $"/media/movies/{name} ({year})/{Guid.NewGuid():N}.mkv",
+            Path = path ?? $"/media/movies/{name} ({year})/{name} ({year}) - {Guid.NewGuid():N}.mkv",
             VideoType = VideoType.VideoFile,
         };
         foreach (var (provider, id) in ids)

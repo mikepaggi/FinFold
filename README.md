@@ -6,9 +6,15 @@ result as Jellyfin's built-in "Merge versions", but automatic.
 ## What it does
 
 - **Finds duplicates.** Two movies are the same when they share a TMDB, IMDb or TVDB id. Two episodes are the same
-  when they are in the same series (matched by the series' provider ids) and have the same season and episode number,
-  or share an episode provider id. Items that share one id but disagree on another (for example the same IMDb id but
-  different TMDB ids) are skipped and logged as conflicts, since one of them is probably mis-identified.
+  when they are in the same series (matched by the series' provider ids) and have the same season and episode number
+  (and the same range, for two-part files like `S06E21E22` or `6x24-25`). Episodes are never matched on a shared
+  episode provider id alone, because Jellyfin sometimes gives two different episodes the same episode record when a
+  provider numbers them differently. An episode with no numbers can still match another unnumbered one by its id.
+- **Checks file names before merging.** Items are skipped as conflicts, and shown on the history page with the reason,
+  when they share one id but disagree on another (for example the same IMDb id but different TMDB ids), when their
+  file names say different episodes (`S01E13` vs `S01E14`), or when their movie file names say a different title or
+  year (`X-Men.mkv` vs `X-Men Apocalypse.mkv`). Year and release tags such as `1080p` or `BluRay` are ignored, so
+  `Heat.1995.1080p.BluRay.mkv` and `Heat (1995).mkv` still match. Fix a skipped item with Jellyfin's "Identify".
 - **Merges them** into one item with several versions, using the same steps as Jellyfin's `POST /Videos/MergeVersions`.
   That includes re-pointing playlist and collection entries from the hidden copy to the visible one, so playlists keep
   working.

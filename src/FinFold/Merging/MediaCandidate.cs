@@ -23,6 +23,9 @@ public sealed record MediaCandidate
 
     public int? Year { get; init; }
 
+    /// <summary>Gets the file path, used to check that file names agree before merging.</summary>
+    public string? Path { get; init; }
+
     /// <summary>Gets provider ids of the item itself, for example Tmdb, Imdb, Tvdb.</summary>
     public IReadOnlyDictionary<string, string> ProviderIds { get; init; } = new Dictionary<string, string>();
 

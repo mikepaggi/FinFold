@@ -1,12 +1,12 @@
 {
   "category": "General",
-  "changelog": "Merged movies and episodes keep the date their first copy was added, so a new duplicate no longer shows up as new under Recently added / Latest. New items are merged as soon as their metadata arrives.",
+  "changelog": "Stops false matches: episodes only merge when series, season and episode numbers (including two-part ranges) match, never on a shared episode record alone, and files whose names point at different episodes, movies or years are skipped with a reason shown on the history page.",
   "description": "Automatically merges duplicate movies and episodes into one item with multiple versions, after library scans and when new items are added.",
   "guid": "f00105b8-1aa4-49fe-9ee6-0c1de78d4323",
   "name": "FinFold",
   "overview": "Fold duplicate media into one item",
   "owner": "mikepaggi",
   "targetAbi": "12.4.0.0",
-  "timestamp": "2026-12-13T00:00:00.0000000Z",
-  "version": "0.3.0.0"
+  "timestamp": "2026-12-13T22:00:00.0000000Z",
+  "version": "0.4.0.0"
 }
