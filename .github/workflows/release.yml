@@ -1,0 +1,161 @@
+name: Release
+
+# Builds FinFold, publishes FinFold_<version>.zip as a GitHub Release, and adds the version to the Jellyfin plugin
+# repository manifest on the jellyfin-repo branch:
+#   https://raw.githubusercontent.com/mikepaggi/FinFold/jellyfin-repo/manifest.json
+#
+# Start it either way (see RELEASING.md):
+#   - Actions > Release > Run workflow (on main): releases the version in meta.json and creates its tag.
+#   - git tag v1.2.3.4 && git push origin v1.2.3.4: the tag must match meta.json.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  REPO_BRANCH: jellyfin-repo
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(jq -r .version meta.json)"
+          tag="v$version"
+          csproj="$(sed -n 's:.*<AssemblyVersion>\(.*\)</AssemblyVersion>.*:\1:p' src/FinFold/FinFold.csproj)"
+
+          if [ "$csproj" != "$version" ]; then
+            echo "::error::meta.json says $version but FinFold.csproj AssemblyVersion says $csproj. Make them match."
+            exit 1
+          fi
+
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            if [ "$GITHUB_REF_NAME" != "$tag" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match meta.json version $version (expected $tag)."
+              exit 1
+            fi
+          else
+            if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+              echo "::error::Run the Release workflow on main, not $GITHUB_REF_NAME."
+              exit 1
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+              echo "::error::Tag $tag already exists. Bump the version in meta.json and FinFold.csproj first."
+              exit 1
+            fi
+          fi
+
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_SHA is not on main. Release only merged code."
+            exit 1
+          fi
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::Release $tag already exists."
+            exit 1
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "zip=FinFold_$version.zip" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build and test
+        run: |
+          dotnet build -c Release
+          dotnet test -c Release --no-build
+
+      - name: Package
+        env:
+          ZIP: ${{ steps.version.outputs.zip }}
+        run: |
+          set -euo pipefail
+          dotnet publish src/FinFold -c Release -o out
+          mkdir -p package
+          cp out/FinFold.dll package/
+          # Stamp the release time into the zip's meta.json (and from there into the manifest).
+          jq --arg ts "$(date -u +%Y-%m-%dT%H:%M:%S.0000000Z)" '.timestamp = $ts' meta.json > package/meta.json
+          (cd package && zip -X -q "../$ZIP" FinFold.dll meta.json)
+          unzip -l "$ZIP"
+          md5sum "$ZIP"
+
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          ZIP: ${{ steps.version.outputs.zip }}
+        run: |
+          set -euo pipefail
+          {
+            jq -r .changelog package/meta.json
+            echo
+            echo "**Install from Jellyfin:** Dashboard > Plugins > Repositories > add"
+            echo "\`https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$REPO_BRANCH/manifest.json\`,"
+            echo "then install FinFold from the Catalog. Needs Jellyfin $(jq -r .targetAbi package/meta.json | cut -d. -f1-2) or newer."
+          } > notes.md
+          # --target creates the tag when the workflow was started by hand.
+          gh release create "$TAG" "$ZIP" --title "FinFold $VERSION" --notes-file notes.md --target "$GITHUB_SHA"
+
+      - name: Add the version to the plugin repository manifest
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          ZIP: ${{ steps.version.outputs.zip }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code --heads origin "$REPO_BRANCH" >/dev/null; then
+            git fetch origin "$REPO_BRANCH"
+            git worktree add repo "origin/$REPO_BRANCH"
+            git -C repo checkout -B "$REPO_BRANCH"
+          else
+            git worktree add --detach repo
+            git -C repo checkout --orphan "$REPO_BRANCH"
+            git -C repo rm -rfq .
+            cat > repo/README.md <<EOF
+          # FinFold plugin repository
+
+          This branch only holds the Jellyfin plugin repository manifest, written by the Release workflow.
+          Add this URL in Jellyfin under Dashboard > Plugins > Repositories:
+
+          https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$REPO_BRANCH/manifest.json
+          EOF
+          fi
+
+          python3 .github/scripts/update_manifest.py \
+            --manifest repo/manifest.json \
+            --meta package/meta.json \
+            --zip "$ZIP" \
+            --source-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ZIP"
+
+          cd repo
+          git add manifest.json README.md
+          git commit -q -m "Add FinFold ${TAG#v} to the plugin repository"
+          for attempt in 1 2 3 4; do
+            git push origin "$REPO_BRANCH" && exit 0
+            sleep $((attempt * 5))
+            git pull --rebase origin "$REPO_BRANCH"
+          done
+          exit 1
