@@ -67,6 +67,18 @@ admin-only endpoints: `GET /FinFold/History`, `GET /FinFold/Preview` and `DELETE
 
 To undo a merge, open the item in Jellyfin and use "Split versions".
 
+## Install from the plugin repository
+
+1. In Jellyfin, open Dashboard > Plugins > Repositories (Catalog > the gear icon on some versions) and add:
+   - Name: `FinFold`
+   - URL: `https://raw.githubusercontent.com/mikepaggi/FinFold/jellyfin-repo/manifest.json`
+2. Open the Catalog, pick **FinFold** and **Install**.
+3. Restart Jellyfin.
+
+Jellyfin then offers new FinFold versions (and installs them automatically unless you turn that off). Switching from
+a copy you installed by hand needs nothing extra; see [RELEASING.md](RELEASING.md) for how that works and how releases
+are made.
+
 ## Install by hand
 
 1. Build: `dotnet publish src/FinFold -c Release -o out` (needs the .NET 10 SDK).
