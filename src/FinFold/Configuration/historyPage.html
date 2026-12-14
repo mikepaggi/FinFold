@@ -122,14 +122,14 @@
             function renderPreview(p) {
                 var html = '<h3>Next merge preview</h3>';
                 html += '<div class="ff-note">Checked ' + esc(p.Scanned) + ' items: ' + esc(p.Groups.length) + ' group(s) would be merged' +
-                    (p.Conflicts.length ? ', ' + esc(p.Conflicts.length) + ' look-alike group(s) would be skipped because their ids differ' : '') + '.' +
+                    (p.Conflicts.length ? ', ' + esc(p.Conflicts.length) + ' look-alike group(s) would be skipped because their ids or file names disagree' : '') + '.' +
                     (p.DryRun ? ' Dry run is on, so nothing is merged until you turn it off in settings.' : ' Dry run is off, so the next run will merge these.') + '</div>';
                 html += table(['Type', 'Kept as main version', 'Would be added as versions'],
                     p.Groups.map(function (g) { return [esc(g.Kind), item(g.Primary), g.Items.map(item).join('')]; }),
                     'Nothing to merge right now.');
                 if (p.Conflicts.length) {
-                    html += '<h3>Skipped look-alikes</h3>' + table(['Type', 'Items'],
-                        p.Conflicts.map(function (g) { return [esc(g.Kind), g.Items.map(item).join('')]; }), '');
+                    html += '<h3>Skipped look-alikes</h3>' + table(['Type', 'Items', 'Why skipped'],
+                        p.Conflicts.map(function (g) { return [esc(g.Kind), g.Items.map(item).join(''), esc(g.Reason || 'their ids differ')]; }), '');
                 }
                 page.querySelector('#FinFoldPreview').innerHTML = html;
             }

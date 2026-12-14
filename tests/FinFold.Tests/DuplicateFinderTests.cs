@@ -227,8 +227,17 @@ public class DuplicateFinderMoreTests
     public void EpisodeWithoutNumbersMatchesByEpisodeIdInSameSeries()
     {
         var a = Ep("tvdb:1", null, null, null, ("Tvdb", "555"));
-        var b = Ep("tvdb:1", 1, 3, null, ("Tvdb", "555"));
+        var b = Ep("tvdb:1", null, null, null, ("Tvdb", "555"));
         Assert.Single(DuplicateFinder.Find(new[] { a, b }, new MatchOptions()).Groups);
+    }
+
+    [Fact]
+    public void NumberedEpisodeIsNotLinkedByEpisodeIdAlone()
+    {
+        // A numbered episode only matches on its numbers, so a stray unnumbered item can't chain two episodes together.
+        var a = Ep("tvdb:1", null, null, null, ("Tvdb", "555"));
+        var b = Ep("tvdb:1", 1, 3, null, ("Tvdb", "555"));
+        Assert.Empty(DuplicateFinder.Find(new[] { a, b }, new MatchOptions()).Groups);
     }
 
     [Fact]

@@ -15,15 +15,20 @@ public sealed record MatchOptions
 }
 
 /// <summary>A set of items that are the same title and should become one item with several versions.</summary>
-public sealed record DuplicateGroup(IReadOnlyList<MediaCandidate> Items);
+/// <param name="Items">The items.</param>
+/// <param name="Reason">For a conflict, why it was held back; otherwise null.</param>
+public sealed record DuplicateGroup(IReadOnlyList<MediaCandidate> Items, string? Reason = null);
 
 /// <summary>The result of a duplicate search.</summary>
 public sealed record DuplicateSearchResult(IReadOnlyList<DuplicateGroup> Groups, IReadOnlyList<DuplicateGroup> Conflicts);
 
 /// <summary>
 /// Finds duplicates. Items are linked when they share any match key (for example the same Tmdb id),
-/// and linked items form one group. A group is held back as a conflict when two of its items carry
-/// different ids from the same provider, because that usually means one of them is mis-identified.
+/// and linked items form one group. Episodes with season and episode numbers match only on
+/// series + season + episode (range), never on episode provider ids, because Jellyfin can give two
+/// different episodes the same episode record. A group is held back as a conflict when two of its items
+/// carry different ids from the same provider, or when their file names point at different
+/// episodes or movies, because that usually means one of them is mis-identified.
 /// </summary>
 public static class DuplicateFinder
 {
@@ -66,14 +71,15 @@ public static class DuplicateFinder
         var conflicts = new List<DuplicateGroup>();
         foreach (var set in Enumerable.Range(0, items.Count).GroupBy(Root).Where(g => g.Count() > 1))
         {
-            var group = new DuplicateGroup(set.Select(i => items[i]).ToList());
-            if (HasConflictingIds(group))
+            var members = set.Select(i => items[i]).ToList();
+            var reason = ConflictingIdReason(members) ?? FileNameReason(members);
+            if (reason is not null)
             {
-                conflicts.Add(group);
+                conflicts.Add(new DuplicateGroup(members, reason));
             }
             else
             {
-                groups.Add(group);
+                groups.Add(new DuplicateGroup(members));
             }
         }
 
@@ -104,7 +110,12 @@ public static class DuplicateFinder
                     $"{seriesScope}|s{item.SeasonNumber}e{item.EpisodeNumber}-{item.EpisodeNumberEnd ?? item.EpisodeNumber}"));
             }
 
-            keys.AddRange(GetIdentityKeys(item, seriesScope, options, hasNumbers));
+            // Numbered episodes match on their numbers only. Episode provider ids are not trusted as links:
+            // when a provider's episode order differs from the files, Jellyfin gives two files the same record.
+            if (!hasNumbers)
+            {
+                keys.AddRange(GetIdentityKeys(item, seriesScope, options, hasNumbers));
+            }
         }
 
         return keys;
@@ -167,22 +178,39 @@ public static class DuplicateFinder
         return sb.ToString().Trim();
     }
 
-    private static bool HasConflictingIds(DuplicateGroup group)
+    private static string? ConflictingIdReason(IReadOnlyList<MediaCandidate> items)
     {
         foreach (var provider in IdentityProviders)
         {
-            var distinct = group.Items
+            var distinct = items
                 .Select(i => GetProviderId(i, provider))
                 .Where(v => v is not null)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Count();
             if (distinct > 1)
             {
-                return true;
+                return "different " + provider + " ids";
             }
         }
 
-        return false;
+        return null;
+    }
+
+    private static string? FileNameReason(IReadOnlyList<MediaCandidate> items)
+    {
+        for (var i = 0; i < items.Count; i++)
+        {
+            for (var j = i + 1; j < items.Count; j++)
+            {
+                var reason = FileNameSignals.Disagreement(items[i], items[j]);
+                if (reason is not null)
+                {
+                    return reason;
+                }
+            }
+        }
+
+        return null;
     }
 
     private static string? GetProviderId(MediaCandidate item, string provider)

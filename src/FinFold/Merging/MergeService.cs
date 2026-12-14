@@ -30,6 +30,9 @@ public sealed class PreviewGroup
 
     /// <summary>Gets or sets the other items (every item, for a conflict).</summary>
     public List<ItemRef> Items { get; set; } = [];
+
+    /// <summary>Gets or sets why a conflict was skipped (null for a group that would be merged).</summary>
+    public string? Reason { get; set; }
 }
 
 /// <summary>What the next merge pass would do with the current settings.</summary>
@@ -125,6 +128,7 @@ public class MergeService
             {
                 Kind = g.Items[0].Kind.ToString(),
                 Items = g.Items.Select(c => Ref(videos[c.Id])).ToList(),
+                Reason = g.Reason,
             }).ToList(),
         };
     }
@@ -162,8 +166,9 @@ public class MergeService
         foreach (var conflict in result.Conflicts)
         {
             _logger.LogWarning(
-                "FinFold skipped {Count} items that look alike but carry different provider ids: {Items}",
+                "FinFold skipped {Count} items that look alike ({Reason}): {Items}",
                 conflict.Items.Count,
+                conflict.Reason ?? "they disagree",
                 Describe(conflict, videos));
         }
 
@@ -314,6 +319,7 @@ public class MergeService
                 Kind = CandidateKind.Episode,
                 Name = item.Name,
                 Year = item.ProductionYear,
+                Path = item.Path,
                 ProviderIds = new Dictionary<string, string>(item.ProviderIds, StringComparer.OrdinalIgnoreCase),
                 LibraryId = libraryId,
                 SeriesKeys = GetSeriesKeys(episode),
@@ -329,6 +335,7 @@ public class MergeService
             Kind = CandidateKind.Movie,
             Name = item.Name,
             Year = item.ProductionYear,
+            Path = item.Path,
             ProviderIds = new Dictionary<string, string>(item.ProviderIds, StringComparer.OrdinalIgnoreCase),
             LibraryId = libraryId,
         };

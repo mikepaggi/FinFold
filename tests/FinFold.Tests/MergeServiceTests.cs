@@ -95,8 +95,8 @@ public class MergeServiceTests
     [Fact]
     public async Task MergeIsRecordedInTheHistory()
     {
-        var a = _lib.Movie("Alien", 1979, "/media/movies/Alien/a.mkv", ("Tmdb", "348"));
-        var b = _lib.Movie("Alien", 1979, "/media/movies/Alien/b.mkv", ("Tmdb", "348"));
+        var a = _lib.Movie("Alien", 1979, "/media/movies/Alien/Alien - a.mkv", ("Tmdb", "348"));
+        var b = _lib.Movie("Alien", 1979, "/media/movies/Alien/Alien - b.mkv", ("Tmdb", "348"));
 
         await Service().RunAsync(null, CancellationToken.None, MergeTrigger.NewItems);
 
@@ -220,6 +220,22 @@ public class MergeServiceTests
         Assert.True(preview.DryRun);
         Assert.Empty(preview.Groups);
         Assert.Equal(0, preview.Scanned);
+    }
+
+    [Fact]
+    public async Task PreviewSaysWhyAMisidentifiedFileIsSkipped()
+    {
+        var real = _lib.Movie("X-Men: Apocalypse", null, "/mnt/ALPHA/Movies/X-Men Apocalypse/X-Men Apocalypse.mkv", ("Tmdb", "246655"));
+        var wrong = _lib.Movie("X-Men: Apocalypse", null, "/mnt/ALPHA/Movies/X-Men/X-Men.mkv", ("Tmdb", "246655"));
+
+        var preview = Service().Preview();
+
+        Assert.Empty(preview.Groups);
+        var conflict = Assert.Single(preview.Conflicts);
+        Assert.Contains("different movies", conflict.Reason, StringComparison.Ordinal);
+        Assert.Equal(1, (await Run()).Conflicts);
+        Assert.Null(real.PrimaryVersionId);
+        Assert.Null(wrong.PrimaryVersionId);
     }
 
     [Fact]
