@@ -95,8 +95,13 @@ jobs:
           cp out/FinFold.dll package/
           # Stamp the release time into the zip's meta.json (and from there into the manifest).
           jq --arg ts "$(date -u +%Y-%m-%dT%H:%M:%S.0000000Z)" '.timestamp = $ts' meta.json > package/meta.json
-          (cd package && zip -X -q "../$ZIP" FinFold.dll meta.json)
-          unzip -l "$ZIP"
+          python3 - "$ZIP" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
+              for name in ("FinFold.dll", "meta.json"):
+                  z.write(f"package/{name}", name)
+          PY
+          python3 -m zipfile -l "$ZIP"
           md5sum "$ZIP"
 
       - name: Publish the GitHub Release
