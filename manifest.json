@@ -1,0 +1,20 @@
+[
+  {
+    "versions": [
+      {
+        "version": "0.4.0.0",
+        "changelog": "Stops false matches: episodes only merge when series, season and episode numbers (including two-part ranges) match, never on a shared episode record alone, and files whose names point at different episodes, movies or years are skipped with a reason shown on the history page.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/mikepaggi/FinFold/releases/download/v0.4.0.0/FinFold_0.4.0.0.zip",
+        "checksum": "5c416ba47ac4197dec9090f9cf140c01",
+        "timestamp": "2026-12-14T15:11:12.0000000Z"
+      }
+    ],
+    "guid": "f00105b8-1aa4-49fe-9ee6-0c1de78d4323",
+    "name": "FinFold",
+    "description": "Automatically merges duplicate movies and episodes into one item with multiple versions, after library scans and when new items are added.",
+    "overview": "Fold duplicate media into one item",
+    "owner": "mikepaggi",
+    "category": "General"
+  }
+]
