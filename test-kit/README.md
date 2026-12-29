@@ -85,6 +85,8 @@ FinFold is installed with **Dry run on**, so nothing is merged until you turn it
    - The playlist still has 4 entries, and Sintel is still 4th, pointing at the new file.
    - `./kit.sh logs` shows `FinFold: restored 'Sintel ...' in playlist ...`.
    - On 0.2 and later the history page lists the playlist repair.
+   - On 0.5 and later, with Dry run off, Sintel keeps its date added (Edit metadata shows it) and
+     `./kit.sh logs` shows `FinFold kept the date added of Sintel ...`.
 8. **Undo.** Open Big Buck Bunny, three-dot menu, "Split versions". Both copies show again. With
    "Merge after every library scan" on, the next scan (`./kit.sh scan`) merges them again.
 9. **New duplicates get merged on their own** (optional). Copy a movie folder under

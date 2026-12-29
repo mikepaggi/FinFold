@@ -40,4 +40,9 @@ public sealed record MediaCandidate
     public int? EpisodeNumber { get; init; }
 
     public int? EpisodeNumberEnd { get; init; }
+
+    /// <summary>Gets the series key for a series item id.</summary>
+    /// <param name="seriesId">The series id.</param>
+    /// <returns>The key.</returns>
+    public static string SeriesItemKey(Guid seriesId) => "series:" + seriesId.ToString("N");
 }

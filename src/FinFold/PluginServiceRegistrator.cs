@@ -1,3 +1,4 @@
+using FinFold.Dates;
 using FinFold.History;
 using FinFold.Merging;
 using FinFold.Triggers;
@@ -13,6 +14,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
         serviceCollection.AddSingleton<HistoryStore>();
+        serviceCollection.AddSingleton<DateKeeper>();
         serviceCollection.AddSingleton<MergeService>();
         serviceCollection.AddHostedService<ItemAddedWatcher>();
         FinFold.Playlists.PlaylistServices.Register(serviceCollection);

@@ -95,10 +95,12 @@ public sealed class ItemAddedWatcher : IHostedService, IDisposable
             return;
         }
 
-        // Only new items, and only when metadata came in (FinFold's own merges are MetadataEdit).
+        // Only when metadata came in (FinFold's own merges are MetadataEdit), and only for new items and
+        // for files that were overwritten, which resets their date added.
         if ((e.UpdateReason & (ItemUpdateType.MetadataDownload | ItemUpdateType.MetadataImport)) == 0
-            || !_waitingForMetadata.TryRemove(e.Item.Id, out _)
-            || !IsUnmergedVideo(e.Item))
+            || !IsUnmergedVideo(e.Item)
+            || (!_waitingForMetadata.TryRemove(e.Item.Id, out _)
+                && !(config.KeepOriginalDateAdded && !config.DryRun && _mergeService.HasLostItsDate((Video)e.Item))))
         {
             return;
         }

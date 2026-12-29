@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FinFold.Configuration;
+using FinFold.Dates;
 using FinFold.History;
 using Jellyfin.Data.Enums;
 using MediaBrowser.Controller.Entities;
@@ -66,25 +67,32 @@ public class MergeService
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Func<PluginConfiguration> _getConfig;
     private readonly HistoryStore? _history;
+    private readonly DateKeeper _dates;
 
-    public MergeService(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MergeService> logger, HistoryStore history)
-        : this(libraryManager, fileSystem, logger, () => Plugin.Instance?.Configuration ?? new PluginConfiguration(), history)
+    public MergeService(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MergeService> logger, HistoryStore history, DateKeeper dates)
+        : this(libraryManager, fileSystem, logger, () => Plugin.Instance?.Configuration ?? new PluginConfiguration(), history, dates)
     {
     }
 
     /// <summary>Initializes a new instance with a custom settings source (used by tests).</summary>
-    internal MergeService(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MergeService> logger, Func<PluginConfiguration> getConfig, HistoryStore? history = null)
+    internal MergeService(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MergeService> logger, Func<PluginConfiguration> getConfig, HistoryStore? history = null, DateKeeper? dates = null)
     {
         _libraryManager = libraryManager;
         _fileSystem = fileSystem;
         _logger = logger;
         _getConfig = getConfig;
         _history = history;
+        _dates = dates ?? new DateKeeper((string?)null);
         _merger = new VersionMerger(libraryManager);
     }
 
     /// <summary>Gets a value indicating whether a pass is running right now.</summary>
     public bool IsRunning => _gate.CurrentCount == 0;
+
+    /// <summary>Says whether a file was overwritten with a new one, which made Jellyfin reset its date added.</summary>
+    /// <param name="video">The movie or episode.</param>
+    /// <returns>True when the next pass will put the date back.</returns>
+    public bool HasLostItsDate(Video video) => _dates.WasOverwritten(video.Id, video.DateCreated, video.DateModified);
 
     public async Task<MergeReport> RunAsync(IProgress<double>? progress, CancellationToken cancellationToken, MergeTrigger trigger = MergeTrigger.ScheduledTask)
     {
@@ -107,7 +115,7 @@ public class MergeService
     public MergePreview Preview()
     {
         var config = _getConfig();
-        var (candidates, videos, result) = Plan(config);
+        var (candidates, videos, _, result) = Plan(config);
         return new MergePreview
         {
             CreatedUtc = DateTime.UtcNow,
@@ -133,33 +141,45 @@ public class MergeService
         };
     }
 
-    private (List<MediaCandidate> Candidates, Dictionary<Guid, Video> Videos, DuplicateSearchResult Result) Plan(PluginConfiguration config)
+    private static MatchOptions Options(PluginConfiguration config) => new()
     {
-        var options = new MatchOptions
-        {
-            MatchOnTitleWhenNoProviderIds = config.MatchOnTitleWhenNoProviderIds,
-            OnlyWithinSameLibrary = config.OnlyMergeWithinSameLibrary,
-        };
+        MatchOnTitleWhenNoProviderIds = config.MatchOnTitleWhenNoProviderIds,
+        OnlyWithinSameLibrary = config.OnlyMergeWithinSameLibrary,
+    };
 
+    // Videos are the items FinFold may touch; Loaded is everything the library returned.
+    private (List<MediaCandidate> Candidates, Dictionary<Guid, Video> Videos, Dictionary<Guid, Video> Loaded, DuplicateSearchResult Result) Plan(PluginConfiguration config)
+    {
+        var loaded = new Dictionary<Guid, Video>();
         var videos = new Dictionary<Guid, Video>();
         var candidates = new List<MediaCandidate>();
         if (config.MergeMovies)
         {
-            AddCandidates(BaseItemKind.Movie, config, videos, candidates);
+            AddCandidates(BaseItemKind.Movie, config, videos, loaded, candidates);
         }
 
         if (config.MergeEpisodes)
         {
-            AddCandidates(BaseItemKind.Episode, config, videos, candidates);
+            AddCandidates(BaseItemKind.Episode, config, videos, loaded, candidates);
         }
 
-        return (candidates, videos, DuplicateFinder.Find(candidates, options));
+        return (candidates, videos, loaded, DuplicateFinder.Find(candidates, Options(config)));
     }
 
     private async Task<MergeReport> RunCoreAsync(IProgress<double>? progress, MergeTrigger trigger, CancellationToken cancellationToken)
     {
         var config = _getConfig();
-        var (candidates, videos, result) = Plan(config);
+        var (candidates, videos, loaded, result) = Plan(config);
+        if (config.KeepOriginalDateAdded)
+        {
+            // Also in a dry run: this only takes notes, so the dates are there once Dry run is turned off.
+            _dates.Observe(Known(candidates, videos), id => _libraryManager.RetrieveItem(id) is not null, config.PlaylistOrphanRetentionDays);
+        }
+        else
+        {
+            _dates.Reset();
+        }
+
         progress?.Report(10);
         var records = new List<MergeRecord>();
 
@@ -217,27 +237,9 @@ public class MergeService
             progress?.Report(10 + (90.0 * ++done / Math.Max(1, result.Groups.Count)));
         }
 
-        var datesKept = 0;
         if (config.KeepOriginalDateAdded && !config.DryRun)
         {
-            // Also covers groups merged earlier (by FinFold before this setting, or by hand in Jellyfin).
-            foreach (var video in videos.Values.Where(v => !v.PrimaryVersionId.HasValue && v.LinkedAlternateVersions.Length > 0))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                try
-                {
-                    datesKept += await _merger.KeepEarliestDateAddedAsync(video, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogError(ex, "FinFold could not keep the original date added of {Path}", video.Path);
-                }
-            }
-
-            if (datesKept > 0)
-            {
-                _logger.LogInformation("FinFold moved the date added of {Count} merged versions back to when the movie or episode was first added", datesKept);
-            }
+            await KeepDatesAsync(config, candidates, videos, loaded, cancellationToken).ConfigureAwait(false);
         }
 
         progress?.Report(100);
@@ -266,7 +268,118 @@ public class MergeService
         return report;
     }
 
-    private void AddCandidates(BaseItemKind kind, PluginConfiguration config, Dictionary<Guid, Video> videos, List<MediaCandidate> candidates)
+    private async Task KeepDatesAsync(
+        PluginConfiguration config,
+        List<MediaCandidate> candidates,
+        Dictionary<Guid, Video> videos,
+        Dictionary<Guid, Video> loaded,
+        CancellationToken cancellationToken)
+    {
+        // 1. Files that were replaced: the new one takes over the date of the old one.
+        var replaced = new List<Video>();
+        var done = new List<RememberedDate>();
+        foreach (var (date, ids) in _dates.FindReplacements(candidates, Options(config)))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                foreach (var video in ids.Select(id => videos[id]).Where(v => v.DateCreated > date.DateAdded))
+                {
+                    await _merger.SetDateAddedAsync(video, date.DateAdded, cancellationToken).ConfigureAwait(false);
+                    replaced.Add(video);
+                    _logger.LogInformation("FinFold kept the date added of {Name} ({Date:u}) for its new file {Path}", video.Name, date.DateAdded, video.Path);
+                }
+
+                done.Add(date);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "FinFold could not keep the original date added of {Name}", date.Item.Name);
+            }
+        }
+
+        // 2. Items with several versions. Also covers groups merged earlier (by FinFold before this setting, or by
+        // hand in Jellyfin) and versions Jellyfin grouped because they share a folder.
+        var versions = new List<Video>();
+        foreach (var video in videos.Values.Where(v => !v.PrimaryVersionId.HasValue && (v.LinkedAlternateVersions.Length > 0 || v.LocalAlternateVersions.Length > 0)))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                versions.AddRange(await _merger.KeepEarliestDateAddedAsync(video, cancellationToken, loaded).ConfigureAwait(false));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "FinFold could not keep the original date added of {Path}", video.Path);
+            }
+        }
+
+        if (versions.Count > 0)
+        {
+            _logger.LogInformation("FinFold moved the date added of {Count} merged versions back to when the movie or episode was first added", versions.Count);
+        }
+
+        // 3. The shows of the episodes above.
+        var episodesBySeries = loaded.Values.OfType<Episode>().ToLookup(e => e.SeriesId);
+        foreach (var seriesId in replaced.Concat(versions).OfType<Episode>().Select(e => e.SeriesId).Distinct().Where(id => !id.Equals(Guid.Empty)))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await FixSeriesDatesAsync(seriesId, episodesBySeries[seriesId], cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogError(ex, "FinFold could not update the dates of series {Id}", seriesId);
+            }
+        }
+
+        _dates.Finish(Known(candidates, videos), done);
+    }
+
+    /// <summary>
+    /// Moves a show's own dates back after its episodes' dates changed. Jellyfin works out "last episode added" while
+    /// it scans, before FinFold runs, so without this the show stays on top of lists sorted by it until the next scan.
+    /// </summary>
+    private async Task FixSeriesDatesAsync(Guid seriesId, IEnumerable<Episode> episodes, CancellationToken cancellationToken)
+    {
+        var dates = episodes.Select(e => e.DateCreated).Where(d => d > DateTime.MinValue).ToList();
+        if (dates.Count == 0 || _libraryManager.RetrieveItem(seriesId) is not Series series)
+        {
+            return;
+        }
+
+        var changed = false;
+        if (series.DateLastMediaAdded > dates.Max())
+        {
+            series.DateLastMediaAdded = dates.Max();
+            changed = true;
+        }
+
+        // The whole show folder was replaced: the show itself is a new item too.
+        if (!_dates.KnowsSeries(seriesId) && series.DateCreated > dates.Min())
+        {
+            series.DateCreated = dates.Min();
+            changed = true;
+        }
+
+        if (!changed)
+        {
+            return;
+        }
+
+        await series.UpdateToRepositoryAsync(ItemUpdateType.MetadataImport, cancellationToken).ConfigureAwait(false);
+        if (_libraryManager.GetItemById(seriesId) is Series cached && !ReferenceEquals(cached, series))
+        {
+            cached.DateLastMediaAdded = series.DateLastMediaAdded;
+            cached.DateCreated = series.DateCreated;
+        }
+    }
+
+    private static List<KnownItem> Known(List<MediaCandidate> candidates, Dictionary<Guid, Video> videos)
+        => candidates.Select(c => new KnownItem { Item = c, DateAdded = videos[c.Id].DateCreated, FileModified = videos[c.Id].DateModified }).ToList();
+
+    private void AddCandidates(BaseItemKind kind, PluginConfiguration config, Dictionary<Guid, Video> videos, Dictionary<Guid, Video> loaded, List<MediaCandidate> candidates)
     {
         var items = _libraryManager.GetItemList(new InternalItemsQuery
         {
@@ -277,6 +390,7 @@ public class MergeService
 
         foreach (var item in items.OfType<Video>())
         {
+            loaded[item.Id] = item;
             if (!IsEligible(item, config))
             {
                 continue;
@@ -358,7 +472,7 @@ public class MergeService
 
         if (!episode.SeriesId.Equals(Guid.Empty))
         {
-            keys.Add("series:" + episode.SeriesId.ToString("N"));
+            keys.Add(MediaCandidate.SeriesItemKey(episode.SeriesId));
         }
 
         return keys;

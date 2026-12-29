@@ -18,8 +18,8 @@ public partial class PluginConfiguration : BasePluginConfiguration
     public int ItemAddedDelaySeconds { get; set; } = 60;
 
     /// <summary>
-    /// Gets or sets a value indicating whether merged items keep the earliest "date added" of their versions,
-    /// so an added duplicate doesn't show up again under "Recently added" / "Latest".
+    /// Gets or sets a value indicating whether movies and episodes keep their original "date added" when a copy is
+    /// merged in or their file is replaced, so they don't show up again under "Recently added" / "Latest".
     /// </summary>
     public bool KeepOriginalDateAdded { get; set; } = true;
 
