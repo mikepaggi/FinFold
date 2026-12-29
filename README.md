@@ -24,6 +24,14 @@ result as Jellyfin's built-in "Merge versions", but automatic.
   Limits: until the merge runs (right after the scan, or about a minute after real-time monitoring adds the file) the
   copy is a separate item and can briefly show as new; apps that already loaded the home screen keep showing it until
   they refresh; and notification or webhook plugins announce the new file the moment Jellyfin adds it.
+- **Keeps the date added when a file is replaced.** Delete the old file and add a better one, or overwrite it in place,
+  and the movie or episode keeps its original date instead of showing up as new. FinFold notes every date at the end of
+  each run (in `<data>/finfold/dates.json`) and hands it to the replacement, which can arrive up to 30 days later. A
+  replacement is recognized the same way as a duplicate. Versions that Jellyfin groups by itself in one folder share the
+  earliest date too, and a show's "last episode added" date is corrected along with its episodes.
+  Limits: this starts after FinFold's first run, so files replaced before that keep their new date (change it with
+  "Edit metadata"); in a dry run dates are noted but not changed; and turning a merge trigger, movies or episodes off
+  turns this off for them too. A date you change by hand is kept.
 - **Keeps playlists and collections intact** when a file is replaced or upgraded under a new name. Jellyfin drops
   the old item from every playlist and collection when it removes it; FinFold remembers those entries and puts the new
   file back in the same playlists (at the same position) and collections once it shows up. It waits up to 30 days and
@@ -41,14 +49,14 @@ Dashboard, Plugins, FinFold:
 | Merge when new items are added (and the delay) | on, 60 s |
 | Movies / Episodes | both on |
 | Only merge items in the same library | on |
-| Keep the original date added (keeps merged duplicates out of Recently added) | on |
+| Keep the original date added (keeps merged and replaced files out of Recently added) | on |
 | Match on title and year when an item has no provider id | off (riskier) |
 | Folders to never touch | none |
 | Dry run (only list what would be merged) | off |
 | Keep playlist entries when a file is replaced | on |
 | Keep collection entries when a file is replaced | on |
 | Allow a name match when there is no provider id (playlists and collections) | on |
-| Days to wait for a replacement file | 30 |
+| Days to wait for a replacement file (playlists, collections and date added) | 30 |
 
 Tip: turn on **Dry run** first, then open the history page and press **Preview next merge** before letting it merge
 for real.
@@ -88,7 +96,7 @@ are made.
 ## Install by hand
 
 1. Build: `dotnet publish src/FinFold -c Release -o out` (needs the .NET 10 SDK).
-2. Create a folder `plugins/FinFold_0.3.0.0` in Jellyfin's config directory (in the official Docker image that is
+2. Create a folder `plugins/FinFold_0.5.0.0` in Jellyfin's config directory (in the official Docker image that is
    `/config/plugins/`), and copy `out/FinFold.dll` and `meta.json` into it.
 3. Restart Jellyfin.
 
@@ -108,7 +116,7 @@ dotnet test
 
 The tests (in `tests/FinFold.Tests`) run without a Jellyfin server: the library, playlists and media
 streams are faked in memory. They cover duplicate detection, merging (including which copy stays visible and that
-playlist entries move to it), the merge pass and its settings, the playlist and collection guard (putting entries
+playlist entries move to it), the merge pass and its settings, the date added of merged and replaced files, the playlist and collection guard (putting entries
 back after a file is replaced), and the plugin wiring and settings page. GitHub Actions runs them on every pull request.
 
 ## Limits

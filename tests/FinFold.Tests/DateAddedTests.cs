@@ -159,7 +159,7 @@ public class DateAddedTests
         var changed = await new VersionMerger(_lib.Manager.Object).KeepEarliestDateAddedAsync(primary, CancellationToken.None);
 
         // A missing date is not "earlier": the copy must not be pushed back to year 1.
-        Assert.Equal(0, changed);
+        Assert.Empty(changed);
         Assert.Equal(Today, added.DateCreated);
     }
 
@@ -170,7 +170,7 @@ public class DateAddedTests
         var version = Heat(720, Original);
         primary.LinkedAlternateVersions = new[] { new LinkedChild { ItemId = version.Id, Type = LinkedChildType.LinkedAlternateVersion } };
 
-        Assert.Equal(0, await new VersionMerger(_lib.Manager.Object).KeepEarliestDateAddedAsync(primary, CancellationToken.None));
+        Assert.Empty(await new VersionMerger(_lib.Manager.Object).KeepEarliestDateAddedAsync(primary, CancellationToken.None));
     }
 
     [Fact]

@@ -25,7 +25,14 @@ public sealed class FakeLibrary
     {
         Manager = new Mock<ILibraryManager> { DefaultValue = DefaultValue.Empty };
         Manager.Setup(m => m.GetItemById(It.IsAny<Guid>()))
-            .Returns((Guid id) => Items.FirstOrDefault(i => i.Id.Equals(id)));
+            .Returns((Guid id) => Cached.GetValueOrDefault(id) ?? Items.FirstOrDefault(i => i.Id.Equals(id)));
+        Manager.Setup(m => m.RetrieveItem(It.IsAny<Guid>()))
+            .Returns((Guid id) => Items.FirstOrDefault(i => i.Id.Equals(id))!);
+        Manager.Setup(m => m.GetLocalAlternateVersionIds(It.IsAny<Video>()))
+            .Returns((Video v) => Items.Where(i => v.LocalAlternateVersions.Contains(i.Path)).Select(i => i.Id).ToList());
+        Manager.Setup(m => m.UpdateItemAsync(It.IsAny<BaseItem>(), It.IsAny<BaseItem>(), It.IsAny<ItemUpdateType>(), It.IsAny<System.Threading.CancellationToken>()))
+            .Callback((BaseItem item, BaseItem _, ItemUpdateType _, System.Threading.CancellationToken _) => Saved.Add(item))
+            .Returns(System.Threading.Tasks.Task.CompletedTask);
         Manager.Setup(m => m.GetItemList(It.IsAny<InternalItemsQuery>()))
             .Returns((InternalItemsQuery q) => Query(q));
         Manager.Setup(m => m.GetCollectionFolders(It.IsAny<BaseItem>()))
@@ -40,6 +47,12 @@ public sealed class FakeLibrary
     public Mock<ILibraryManager> Manager { get; }
 
     public List<BaseItem> Items { get; } = new();
+
+    /// <summary>Gets separate in-memory copies, like Jellyfin's item cache. Library queries return the ones in Items.</summary>
+    public Dictionary<Guid, BaseItem> Cached { get; } = new();
+
+    /// <summary>Gets every object that was saved, in order.</summary>
+    public List<BaseItem> Saved { get; } = new();
 
     public Dictionary<Guid, Folder> LibraryOf { get; } = new();
 

@@ -32,7 +32,7 @@
                 </div>
                 <div class="checkboxContainer checkboxContainer-withDescription">
                     <label><input is="emby-checkbox" type="checkbox" id="KeepOriginalDateAdded" /><span>Keep the original date added</span></label>
-                    <div class="fieldDescription">A merged movie or episode keeps the date its first copy was added, so a new duplicate doesn't show up again under Recently added.</div>
+                    <div class="fieldDescription">A movie or episode keeps the date it was first added when you add a better copy or replace its file, so it doesn't show up again under Recently added.</div>
                 </div>
                 <div class="checkboxContainer checkboxContainer-withDescription">
                     <label><input is="emby-checkbox" type="checkbox" id="MatchOnTitleWhenNoProviderIds" /><span>Match on title and year when an item has no TMDB, IMDb or TVDB id</span></label>
@@ -59,7 +59,7 @@
                     <div class="fieldDescription">Movies by title and year, episodes by series, season and episode, songs by title, album and artist. Skipped when more than one item matches.</div>
                 </div>
                 <div class="inputContainer">
-                    <input is="emby-input" type="number" id="PlaylistOrphanRetentionDays" min="1" label="Days to wait for a replacement file" />
+                    <input is="emby-input" type="number" id="PlaylistOrphanRetentionDays" min="1" label="Days to wait for a replacement file (playlists, collections and date added)" />
                 </div>
                 <button is="emby-button" type="submit" class="raised button-submit block emby-button"><span>Save</span></button>
             </form>

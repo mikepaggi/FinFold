@@ -59,7 +59,7 @@ public class VersionMerger
             cancellationToken.ThrowIfCancellationRequested();
 
             item.SetPrimaryVersionId(primary.Id);
-            await item.UpdateToRepositoryAsync(ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
+            await SaveAsync(item, cancellationToken).ConfigureAwait(false);
 
             // Keep playlists and collections pointing at something visible.
             await _libraryManager.RerouteLinkedChildReferencesAsync(item.Id, primary.Id).ConfigureAwait(false);
@@ -78,23 +78,23 @@ public class VersionMerger
 
                 // Unlike the server's action, also point the moved version at its new primary, so it
                 // doesn't keep pointing at an item that is now an alternate itself.
-                if (linked.ItemId.HasValue && _libraryManager.GetItemById(linked.ItemId.Value) is Video movedVersion
+                if (linked.ItemId.HasValue && _libraryManager.RetrieveItem(linked.ItemId.Value) is Video movedVersion
                     && !Equals(movedVersion.PrimaryVersionId, primary.Id))
                 {
                     movedVersion.SetPrimaryVersionId(primary.Id);
-                    await movedVersion.UpdateToRepositoryAsync(ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
+                    await SaveAsync(movedVersion, cancellationToken).ConfigureAwait(false);
                 }
             }
 
             if (item.LinkedAlternateVersions.Length > 0)
             {
                 item.LinkedAlternateVersions = Array.Empty<LinkedChild>();
-                await item.UpdateToRepositoryAsync(ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
+                await SaveAsync(item, cancellationToken).ConfigureAwait(false);
             }
         }
 
         primary.LinkedAlternateVersions = alternates.ToArray();
-        await primary.UpdateToRepositoryAsync(ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
+        await SaveAsync(primary, cancellationToken).ConfigureAwait(false);
         return primary;
     }
 
@@ -102,37 +102,81 @@ public class VersionMerger
     /// Gives a merged item and all of its versions the earliest "date added" among them, so a copy that
     /// was just added doesn't push the movie or episode back to the top of "Recently added" / "Latest".
     /// Jellyfin sorts those lists by DateCreated, and when versions sit in different library folders
-    /// it shows the group at the newest version's date.
+    /// it shows the group at the newest version's date. Covers merged versions and the versions Jellyfin
+    /// groups by itself because they share a folder.
     /// </summary>
-    /// <returns>How many items had their date added moved back.</returns>
-    public async Task<int> KeepEarliestDateAddedAsync(Video primary, CancellationToken cancellationToken)
+    /// <param name="primary">The visible item.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <param name="loaded">Items this pass already loaded, so they are not loaded (and saved) as a second, older copy.</param>
+    /// <returns>The items that had their date added moved back.</returns>
+    public async Task<IReadOnlyList<Video>> KeepEarliestDateAddedAsync(Video primary, CancellationToken cancellationToken, IReadOnlyDictionary<Guid, Video>? loaded = null)
     {
         var group = new List<Video> { primary };
-        foreach (var linked in primary.LinkedAlternateVersions)
+        for (var i = 0; i < group.Count; i++)
         {
-            if (linked.ItemId.HasValue && _libraryManager.GetItemById(linked.ItemId.Value) is Video version
-                && !group.Any(v => v.Id.Equals(version.Id)))
+            // A merged version can have versions of its own next to it in its folder.
+            var versionIds = group[i].LinkedAlternateVersions.Where(l => l.ItemId.HasValue).Select(l => l.ItemId!.Value);
+            if (group[i].LocalAlternateVersions.Length > 0)
             {
-                group.Add(version);
+                versionIds = versionIds.Concat(_libraryManager.GetLocalAlternateVersionIds(group[i]));
+            }
+
+            foreach (var id in versionIds.ToList())
+            {
+                if (!group.Any(v => v.Id.Equals(id))
+                    && (loaded?.GetValueOrDefault(id) ?? _libraryManager.RetrieveItem(id) as Video) is { } version)
+                {
+                    // It may have been loaded before a merge moved it here.
+                    if (!Equals(version.PrimaryVersionId, group[i].Id))
+                    {
+                        version.SetPrimaryVersionId(group[i].Id);
+                    }
+
+                    group.Add(version);
+                }
             }
         }
 
         var known = group.Where(v => v.DateCreated > DateTime.MinValue).ToList();
         if (group.Count < 2 || known.Count == 0)
         {
-            return 0;
+            return [];
         }
 
         var earliest = known.Min(v => v.DateCreated);
-        var changed = 0;
-        foreach (var video in group.Where(v => v.DateCreated > earliest))
+        var changed = group.Where(v => v.DateCreated > earliest).ToList();
+        foreach (var video in changed)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            video.DateCreated = earliest;
-            await video.UpdateToRepositoryAsync(ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
-            changed++;
+            await SetDateAddedAsync(video, earliest, cancellationToken).ConfigureAwait(false);
         }
 
         return changed;
+    }
+
+    /// <summary>Changes an item's "date added".</summary>
+    /// <param name="video">The item.</param>
+    /// <param name="date">The date.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task.</returns>
+    public Task SetDateAddedAsync(Video video, DateTime date, CancellationToken cancellationToken)
+    {
+        video.DateCreated = date;
+        return SaveAsync(video, cancellationToken);
+    }
+
+    /// <summary>
+    /// Saves an item, and updates the copy Jellyfin keeps in memory. A library query returns new objects, so the
+    /// one in memory would otherwise keep the old values and write them back the next time Jellyfin saves it.
+    /// </summary>
+    private async Task SaveAsync(Video video, CancellationToken cancellationToken)
+    {
+        await video.UpdateToRepositoryAsync(ItemUpdateType.MetadataEdit, cancellationToken).ConfigureAwait(false);
+        if (_libraryManager.GetItemById(video.Id) is Video cached && !ReferenceEquals(cached, video))
+        {
+            cached.DateCreated = video.DateCreated;
+            cached.LinkedAlternateVersions = video.LinkedAlternateVersions;
+            cached.SetPrimaryVersionId(video.PrimaryVersionId);
+        }
     }
 }

@@ -1,12 +1,12 @@
 {
   "category": "General",
-  "changelog": "Stops false matches: episodes only merge when series, season and episode numbers (including two-part ranges) match, never on a shared episode record alone, and files whose names point at different episodes, movies or years are skipped with a reason shown on the history page.",
+  "changelog": "Replaced files no longer show up as new: when a movie or episode is replaced by a better copy, under a new name or by overwriting the old file, it keeps its original date added. Versions in the same folder now share the earliest date too, and a show's own dates are corrected right after its episodes. Also fixes a case where a freshly merged copy could be split off again. Protection starts after the first run of this version.",
   "description": "Automatically merges duplicate movies and episodes into one item with multiple versions, after library scans and when new items are added.",
   "guid": "f00105b8-1aa4-49fe-9ee6-0c1de78d4323",
   "name": "FinFold",
   "overview": "Fold duplicate media into one item",
   "owner": "mikepaggi",
   "targetAbi": "12.4.0.0",
-  "timestamp": "2026-12-13T22:00:00.0000000Z",
-  "version": "0.4.0.0"
+  "timestamp": "2026-12-29T22:00:00.0000000Z",
+  "version": "0.5.0.0"
 }
